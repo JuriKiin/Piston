@@ -55,6 +55,10 @@ struct HubView: View {
                     Label("Open Sample: Neon Warden", systemImage: "bolt.fill")
                 }
                 .buttonStyle(BrandButtonStyle(kind: .link(Brand.orange)))
+                Button { Task { await model.openSample("Akari") } } label: {
+                    Label("Open Sample: Akari", systemImage: "eye")
+                }
+                .buttonStyle(BrandButtonStyle(kind: .link(Brand.orange)))
                 Spacer()
                 HStack(spacing: 4) {
                     Text("Piston \(Brand.version) ·")
@@ -80,7 +84,7 @@ struct HubView: View {
                 VStack(spacing: 8) {
                     Image(systemName: "tray").font(.system(size: 34)).foregroundStyle(.tertiary)
                     Text("No projects yet").foregroundStyle(.secondary)
-                    Text("Create one, or open the Mini Golf or Neon Warden sample to look around.")
+                    Text("Create one, or open the Mini Golf, Neon Warden or Akari sample to look around.")
                         .font(.caption).foregroundStyle(.tertiary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)

@@ -1,0 +1,28 @@
+{
+ "version": 3,
+ "sceneName": "Akari",
+ "backgroundColor": "#000000",
+ "deletedKeys": [],
+ "entities": [
+  {
+   "sceneKey": "camera",
+   "tag": "MainCamera",
+   "name": "Camera",
+   "type": "MainCamera",
+   "parentKey": null,
+   "transform": { "position": { "x": 960, "y": 640 }, "rotation": 0, "size": { "x": 20, "y": 20 } },
+   "fields": {},
+   "components": [ { "type": "Camera", "fields": { "zoom": 1 } } ]
+  },
+  {
+   "sceneKey": "akari",
+   "tag": "AkariGame",
+   "name": "Akari",
+   "type": "AkariGame",
+   "parentKey": null,
+   "transform": { "position": { "x": 0, "y": 0 }, "rotation": 0, "size": { "x": 960, "y": 640 } },
+   "fields": {},
+   "components": []
+  }
+ ]
+}

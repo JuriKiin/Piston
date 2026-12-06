@@ -24,7 +24,7 @@ A native macOS editor for making 2D games, with its own web engine. Build a game
 - **Engine:** entities and components, 2D physics with joints and rope chains, particles, trails, beams, lights and post-processing (bloom, vignette, grading), audio, animation, scene flow. A fixed-timestep simulation keeps physics independent of the display's refresh rate.
 - **Plugins:** extend the editor from JavaScript (permissions are declared and approved per plugin).
 - **Builds:** a development build for quick testing, or a release build that bundles, minifies and obfuscates your game into one file. Every release opens with a short *Made with Piston* splash.
-- **Samples:** *Mini Golf* (nine holes, menus, scorecard) and *Neon Warden*.
+- **Samples:** *Mini Golf* (nine holes, menus, scorecard), *Neon Warden*, and *Akari* (an endless black-and-white dodger whose AI learns how you move).
 
 ## Requirements
 
@@ -54,7 +54,7 @@ Sources/Piston/    the editor (SwiftUI)
 Engine/web/        the web engine; ships inside the app, never copied into a project
 Bridge/web/        the editor ⟷ runtime bridge pages (Scene view and Game view)
 Templates/         what New Project copies, and the exported-page template
-Samples/           Mini Golf and Neon Warden, complete projects
+Samples/           Mini Golf, Neon Warden and Akari, complete projects
 EditorDocs/        the in-editor guides (also readable here)
 Plugins/           built-in plugins
 Tools/             generators for the icon, the Hub art and the sample assets
