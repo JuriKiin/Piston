@@ -99,6 +99,7 @@ The page is ordinary HTML, CSS and JS modules (canvas, Web Audio and the rest wo
 | `piston.project.list(dir)` / `exists(path)` / `readText(path)` | Read inside the project. |
 | `piston.project.writeText(path, text)` / `writeBase64(path, data)` | Write a text or binary file into a declared `write` folder (up to 40 MB). |
 | `piston.ui.confirm(text, okTitle)` | A native yes/no sheet on the panel's window. |
+| `piston.game.profile(action, args)` | The engine profiler of the game running in the Game view (needs `"game": ["profile"]` under permissions). Actions: `start` `{ deep }`, `stop`, `deep` `{ deep }`, `poll` `{ since }`, `set` `{ id, value }`, `resetTunables`, `resetDeep`. Resolves `{ notRunning: true }` when nothing is playing. Polls also carry `processMB`, the memory of the game's web process. See [Profiling](doc:18-profiling). |
 | `piston.notify(text)` / `console.log` | Status bar message / Console line (source `plugin`). |
 
 A panel keeps running when plugins reload. Debug it with Safari ▸ Develop ▸ Piston, like the Scene view.
@@ -116,6 +117,10 @@ Google Fonts are open-source licensed rather than public domain: nearly all are 
 ## Built in: Music Editor
 
 **Plugins ▸ Music Editor…** (approve it once). A piano roll and drum grid with synthesized instruments that saves songs to `assets/music/<name>.song.json` and exports looping `.wav` files next to them for your game. See **Audio ▸ Making music**. Its source is in Piston's `Plugins/music-editor/` folder and is the example of a plugin with a panel.
+
+## Built in: Profiler
+
+**Plugins ▸ Profiler…** (approve it once), then press Play. Frame rate, frame time split by engine phase, physics work, draw calls, memory, the hottest scripts and the slowest frames, with findings that say what to change, live toggles to try them, an auto-tune that measures engine settings on the running game, and a list of engine work. See [Profiling](doc:18-profiling). Its source is in Piston's `Plugins/profiler/` folder and is the example of a panel that talks to the running game.
 
 ## Not yet
 

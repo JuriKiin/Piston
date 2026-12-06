@@ -54,7 +54,8 @@ final class BuildSystem: @unchecked Sendable {
     /// The design resolution (project.piston.json "resolution"): exported games render at this size and letterbox to fit the window,
     /// exactly like the editor's Game view.
     private var resolution = (width: 800, height: 600)
-    /// project.piston.json "fixedHz": simulation steps per second, passed to the engine (empty = its default, 60).
+    /// project.piston.json "fixedHz" (simulation steps per second; empty = the engine's default, 60) and "tuning" (see EngineSettings),
+    /// as extra `__PISTON_PROJECT__` entries.
     private var fixedHzJS = ""
 
     init(project: URL, engineRoot: URL, templatesRoot: URL) {
@@ -70,6 +71,7 @@ final class BuildSystem: @unchecked Sendable {
             configuredOrder = cfg["sceneOrder"] as? [String] ?? []
             if let r = cfg["resolution"] as? [String: Any], let w = (r["width"] as? NSNumber)?.intValue, let h = (r["height"] as? NSNumber)?.intValue, w >= 16, h >= 16 { resolution = (w, h) }
             if let hz = (cfg["fixedHz"] as? NSNumber)?.doubleValue, hz > 0, hz <= 1000 { fixedHzJS = ", fixedHz: \(hz)" }
+            if let engine = EngineSettings.json(project: project) { fixedHzJS += ", tuning: \(engine)" }
             title = name
             if let web = (cfg["build"] as? [String: Any])?["web"] as? [String: Any] {
                 outDir = web["outDir"] as? String ?? outDir

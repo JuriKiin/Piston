@@ -1,6 +1,8 @@
 import SwiftUI
 import AppKit
 import JavaScriptCore
+import WebKit
+import Darwin
 import CoreText
 
 /// Editor plugins (v1). A plugin is a folder with `piston-plugin.json` and a JS/TS entry, in the project's `plugins/` or
@@ -19,6 +21,7 @@ struct PluginInfo: Identifiable {
     var hasBuildHook: Bool = false
     var network: [String] = []       // hosts the plugin may fetch from (https only)
     var write: [String] = []         // project folders the plugin may write into
+    var game: [String] = []          // access to the running game (Game view): "profile" = read performance data and change engine tunables
     var panels: [PluginPanelSpec] = []   // windows with the plugin's own HTML UI (see PluginPanel)
     var isBuiltIn = false
     var state: State
@@ -27,6 +30,7 @@ struct PluginInfo: Identifiable {
         var lines: [String] = []
         if !network.isEmpty { lines.append("• Download from: \(network.joined(separator: ", "))") }
         if !write.isEmpty { lines.append("• Write files into: \(write.joined(separator: ", "))") }
+        if game.contains("profile") { lines.append("• Read performance data from the running game and change its engine settings (that run only)") }
         return lines.joined(separator: "\n")
     }
 }
@@ -180,6 +184,7 @@ final class PluginHost: ObservableObject {
                                       main: json["main"] as? String ?? "index.js", isGlobal: isGlobal, menus: menus.map { (title: $0.0, command: $0.1) }, state: .needsTrust)
                 info.network = perms?["network"] as? [String] ?? []
                 info.write = (perms?["write"] as? [String] ?? []).map { $0.hasPrefix("./") ? String($0.dropFirst(2)) : $0 }
+                info.game = perms?["game"] as? [String] ?? []
                 info.isBuiltIn = builtIn
                 info.panels = ((json["contributes"] as? [String: Any])?["panels"] as? [[String: Any]] ?? []).compactMap { PluginPanelSpec($0, pluginName: name) }
                 // Project plugins and anything that can reach the network or write files must be approved once.
@@ -513,6 +518,40 @@ final class PluginHost: ObservableObject {
         default:
             throw fail("Unknown request \(op)")
         }
+    }
+
+    /// A panel's `piston.game.profile(action, args)`: forwarded to the engine Profiler in the Game view's runtime (Bridge/web/play.js
+    /// `profiler`). Only for plugins that declare `"game": ["profile"]` under permissions, and only that one request type, so a panel can't
+    /// drive the game in other ways. Polls also carry the memory footprint of the web process the game runs in.
+    func panelGameRequest(pluginID: String, args: [String: Any]) async throws -> Any? {
+        func fail(_ text: String) -> NSError { NSError(domain: "Piston", code: 22, userInfo: [NSLocalizedDescriptionKey: text]) }
+        guard let info = plugins.first(where: { $0.id == pluginID }), info.state == .enabled else { throw fail("The plugin is not enabled") }
+        guard info.game.contains("profile") else { throw fail("Declare \"game\": [\"profile\"] under permissions in piston-plugin.json") }
+        let action = args["action"] as? String ?? ""
+        let editorState: String = model.playState == .playing ? "playing" : model.playState == .paused ? "paused" : "stopped"
+        guard model.playState != .stopped, model.playReady else {
+            return ["notRunning": true, "editorState": editorState]
+        }
+        var payload: [String: Any] = ["action": action]
+        for key in ["since", "deep", "id", "value"] { if let v = args[key] { payload[key] = v } }
+        let result = try await model.playHost.request("profiler", payload, timeout: 4)
+        guard action == "poll", var dict = result as? [String: Any] else { return result }
+        dict["editorState"] = editorState
+        if let mb = Self.webProcessFootprintMB(model.playHost.webView) { dict["processMB"] = mb }
+        return dict
+    }
+
+    /// Physical memory footprint (what Activity Monitor shows as Memory) of the WebContent process a web view runs in, in MB.
+    /// Uses WebKit's `_webProcessIdentifier` (not public API, but stable for years); nil when it isn't available.
+    static func webProcessFootprintMB(_ webView: WKWebView) -> Double? {
+        guard webView.responds(to: NSSelectorFromString("_webProcessIdentifier")),
+              let pid = (webView.value(forKey: "_webProcessIdentifier") as? NSNumber)?.int32Value, pid > 0 else { return nil }
+        var usage = rusage_info_v2()
+        let result = withUnsafeMutablePointer(to: &usage) {
+            $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(pid, RUSAGE_INFO_V2, $0) }
+        }
+        guard result == 0 else { return nil }
+        return Double(usage.ri_phys_footprint) / 1_048_576
     }
 
     /// Calls `__ui.<method>(...)` inside a plugin (dialog search / select / action).

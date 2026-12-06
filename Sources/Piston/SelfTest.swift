@@ -1026,6 +1026,59 @@ enum SelfTest {
                   "state \(nw?.playState ?? "?"), frames \(nw?.frames ?? -1), game entities \(nw?.entityCount ?? -1) vs scene \(model.entities.count)", needsDisplay: true)
             check("Neon Warden raised no runtime errors", model.logs.filter { $0.level == "error" }.count == nwErrorsBefore,
                   model.logs.filter { $0.level == "error" }.suffix(3).map { $0.text }.joined(separator: " | "))
+
+            // The built-in Profiler: a panel that reads the engine profiler in the running game (piston.game.profile, only with
+            // permissions.game ["profile"]), changes engine tunables on that run, and saves "tuning" to project.piston.json.
+            let prof = model.plugins.plugins.first { $0.id == "com.piston.profiler" }
+            check("the built-in Profiler is found with its panel, game access and project-file write permission",
+                  prof?.isBuiltIn == true && prof?.game == ["profile"] && prof?.write == ["profiles", "project.piston.json"] && prof?.panels.first?.page == "ui/index.html",
+                  "game \(prof?.game ?? []), write \(prof?.write ?? []), state \(String(describing: prof?.state))")
+            model.plugins.trust("com.piston.profiler")
+            model.plugins.run(plugin: "com.piston.profiler", command: "open")
+            let profPanel = model.plugins.panels["com.piston.profiler/profiler"]
+            var recording = false
+            for _ in 0..<60 where !recording {
+                try? await Task.sleep(nanoseconds: 250_000_000)
+                recording = ((try? await profPanel?.webView.evaluateJavaScript("!!(window.pprof && window.pprof.recording && window.pprof.poll && window.pprof.poll.summary && window.pprof.poll.summary.frames > 20)")) as? Bool) == true
+            }
+            let profProbe = """
+            const r = {};
+            const p = window.pprof.poll;
+            r.fps = p.summary.fps; r.frames = p.summary.frames; r.entities = p.scene.entities.active; r.processMB = p.processMB || 0;
+            r.tiles = document.querySelectorAll('.tile').length;
+            await piston.game.profile('deep', { deep: true });
+            await new Promise((res) => setTimeout(res, 1500));
+            const d = await piston.game.profile('poll', { since: 1e12 });
+            r.deepTimings = (d.deep && d.deep.timings.length) || 0;
+            await piston.game.profile('deep', { deep: false });
+            const t = await piston.game.profile('set', { id: 'gridCellSize', value: 'auto' });
+            r.auto = t.find((x) => x.id === 'gridCellSize').value;
+            const cfg = JSON.parse(await piston.project.readText('project.piston.json'));
+            cfg.tuning = { gridCellSize: 'auto' };
+            r.saved = await piston.project.writeText('project.piston.json', JSON.stringify(cfg, null, 2));
+            try { await piston.project.writeText('scripts/x.js', 'x'); r.evil = 'allowed'; } catch (e) { r.evil = 'refused'; }
+            return JSON.stringify(r);
+            """
+            let profRaw = (try? await profPanel?.webView.callAsyncJavaScript(profProbe, arguments: [:], in: nil, contentWorld: .page)) as? String
+            let pr = profRaw.flatMap { (try? JSONSerialization.jsonObject(with: Data($0.utf8))) as? [String: Any] } ?? [:]
+            check("Plugins ▸ Profiler… records the running game: fps, frames, entities, memory of the game's web process, deep per-class timings",
+                  recording && num(pr["fps"]) > 1 && num(pr["entities"]) > 0 && num(pr["processMB"]) > 10 && num(pr["deepTimings"]) > 3 && num(pr["tiles"]) == 10,
+                  profRaw ?? "no answer (recording \(recording))", needsDisplay: true)
+            check("the Profiler changes an engine setting on the running game and saves \"tuning\" to project.piston.json only",
+                  pr["auto"] as? String == "auto" && pr["saved"] as? Bool == true && pr["evil"] as? String == "refused"
+                    && EngineSettings.json(project: nwTmp) == #"{"gridCellSize":"auto"}"# && (model.pageURL("play.html")?.absoluteString.contains("tuning=") ?? false),
+                  "\(profRaw ?? "") settings \(EngineSettings.json(project: nwTmp) ?? "nil")")
+            var refused = false
+            do { _ = try await model.plugins.panelGameRequest(pluginID: "com.piston.musiceditor", args: ["action": "poll"]) } catch { refused = true }
+            check("a plugin without permissions.game can't reach the game", refused)
+            model.stopGame()
+            await model.play()
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            let replay = (try? await model.playHost.request("profiler", ["action": "start"])) != nil
+                ? (try? await model.playHost.request("profiler", ["action": "poll", "since": 0])) as? [String: Any] : nil
+            let gridValue = ((replay?["tunables"] as? [[String: Any]])?.first { $0["id"] as? String == "gridCellSize" })?["value"] as? String
+            check("saved tuning applies at the next Play (the grid follows the colliders)", gridValue == "auto", "grid \(gridValue ?? "nil")")
+            profPanel?.close()
             model.stopGame()
             model.closeProject()
         }

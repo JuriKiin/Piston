@@ -10,6 +10,9 @@ export class PhysicsEngine {
         this.spatialGrid = spatialGrid;
         this.physicsIterations = 4; // Velocity solver passes per frame, for stable resting/multi-contact resolution
         this.maxSweepSamples = 64; // most overlap tests per continuous body per step (see sweepContinuous)
+        // Work done since the last reset (the Profiler resets it every frame): broadphase candidates looked at, narrowphase tests run,
+        // contacts found (each overlapping pair is found from both sides), and pairs resolved. Plain integer bumps, always on.
+        this.counters = { candidates: 0, tests: 0, contacts: 0, pairs: 0, reset() { this.candidates = this.tests = this.contacts = this.pairs = 0; } };
     }
 
     handleCollisions(activeColliders) {
@@ -20,6 +23,7 @@ export class PhysicsEngine {
         for (const entityA of activeColliders) {
             if (entityA.active === false) continue; // switched off mid-step (e.g. an entity returned to its pool by an earlier collision callback)
             const nearbyEntities = this.spatialGrid.getNearby(entityA);
+            this.counters.candidates += nearbyEntities.length;
             const previousCollisions = entityA.rigidbody.collider.activeCollisions;
             const currentCollisions = new Set();
 
@@ -32,7 +36,9 @@ export class PhysicsEngine {
                 if (!CollisionMatrix.shouldCollide(colliderA.layer, colliderB.layer)) continue;
 
                 const collisionInfo = colliderA.getCollisionDetails(colliderB);
+                this.counters.tests++;
                 if (collisionInfo) {
+                    this.counters.contacts++;
                     currentCollisions.add(entityB);
 
                     if (!previousCollisions.has(entityB)) {
@@ -79,6 +85,8 @@ export class PhysicsEngine {
 
             entityA.rigidbody.collider.activeCollisions = currentCollisions;
         }
+
+        this.counters.pairs += pairsToResolve.length;
 
         // --- Resolution ---
         // Positional correction uses the depth computed above, so it must run exactly once per

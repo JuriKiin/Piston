@@ -11,7 +11,11 @@ export class Entity {
      * every entity has those and they predate this mechanism (mirrors Component's own doc comment). */
     static fields = [];
 
+    /** Entities constructed since the page loaded (the Profiler reads it to measure spawn churn). */
+    static created = 0;
+
     constructor(transform, rigidbody, tag) {
+        Entity.created++;
         this.id = (+new Date()).toString(16) + (Math.random() * 100000000 | 0).toString(16);
         this.transform = transform ?? new Transform(null, 0, new Vector2(20, 20));
         this.rigidbody = rigidbody ?? null;

@@ -276,7 +276,10 @@ final class EditorModel: ObservableObject {
                             URLQueryItem(name: "sceneIds", value: sceneIDs.joined(separator: ",")),
                             URLQueryItem(name: "w", value: String(Int(gameResolution.width))),
                             URLQueryItem(name: "h", value: String(Int(gameResolution.height)))]
-        if let hz = fixedHz, hz > 0 { comps.queryItems?.append(URLQueryItem(name: "fixedHz", value: String(hz))) }
+        // Read from the file at each launch, so settings saved while the project is open (the Profiler's "Save to project") apply at the next Play.
+        let hz = projectURL.flatMap { EngineSettings.fixedHz(project: $0) } ?? fixedHz
+        if let hz, hz > 0 { comps.queryItems?.append(URLQueryItem(name: "fixedHz", value: String(hz))) }
+        if let engine = projectURL.flatMap({ EngineSettings.json(project: $0) }) { comps.queryItems?.append(URLQueryItem(name: "tuning", value: engine)) }
         return comps.url
     }
 

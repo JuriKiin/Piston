@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Profiler</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <header id="bar">
+    <div class="grp">
+      <span id="state" class="pill">Not running</span>
+      <button id="rec" class="go" title="Start or stop recording (starts by itself when the game plays)">● Record</button>
+      <button id="freeze" class="tog" title="Freeze the graph to inspect it (recording continues)">❚❚ Freeze</button>
+    </div>
+    <div class="grp">
+      <label class="chk" title="Times every script and component class and counts draw calls. Slows the game a little."><input id="deep" type="checkbox"> Deep mode</label>
+      <button id="resetDeep" class="sm" title="Clear deep-mode totals">Reset</button>
+    </div>
+    <div class="grp">
+      <select id="range" title="Graph length">
+        <option value="5">5 s</option><option value="10" selected>10 s</option><option value="20">20 s</option><option value="30">30 s</option>
+      </select>
+    </div>
+    <div class="grp right">
+      <button id="tune" class="sm" title="Measure the game while trying other engine settings, and keep what is faster">⚡ Auto-tune</button>
+      <button id="report" class="sm" title="Save a Markdown report into profiles/">Save report</button>
+    </div>
+  </header>
+  <section id="tiles"></section>
+  <section id="chartWrap">
+    <div id="legend"></div>
+    <div id="chartBox"><canvas id="chart"></canvas><div id="cross" hidden></div><div id="tip" hidden></div></div>
+  </section>
+  <nav id="tabs">
+    <button data-tab="findings" class="on">Findings</button>
+    <button data-tab="breakdown">Breakdown</button>
+    <button data-tab="scene">Scene</button>
+    <button data-tab="memory">Memory</button>
+    <button data-tab="settings">Engine settings</button>
+    <button data-tab="engine">Engine work</button>
+  </nav>
+  <main id="pane"></main>
+  <footer id="status"><span id="msg"></span><span id="where"></span></footer>
+</div>
+<div id="empty" hidden>
+  <div class="card">
+    <h2>Press Play to profile</h2>
+    <p>The Profiler measures the game running in the Game view. Start it with Play (⌘P); recording starts by itself.</p>
+    <p class="dim">Everything you change here (Try it, Auto-tune) affects only that run. Stop throws it away; <b>Save to project</b> keeps it.</p>
+  </div>
+</div>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

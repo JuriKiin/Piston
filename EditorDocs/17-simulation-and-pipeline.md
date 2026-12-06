@@ -12,7 +12,7 @@ loop.fixedDelta;           // length of one step in seconds (1 / fixedHz)
 loop.simSteps;             // steps run while playing
 ```
 
-To set the rate for the whole project instead, add `"fixedHz": 120` to `project.piston.json`. The editor's Game view and every build (Development and Release) start the loop at that rate; a script that sets `loop.fixedHz` still wins.
+To set the rate for the whole project instead, add `"fixedHz": 120` to `project.piston.json`. Collision tuning lives next to it under `"tuning"` (for example `"tuning": { "gridCellSize": "auto" }`); the Profiler can measure and save both, see [Profiling](doc:18-profiling). The editor's Game view and every build (Development and Release) start the loop at that rate; a script that sets `loop.fixedHz` still wins.
 
 Inside a step, `Constants.DELTA_TIME` is `fixedDelta * timeScale` (see Time scale in [Rendering effects](doc:15-rendering-effects)), so scripts that scale by `DELTA_TIME` need no changes. **Rigidbody velocities stay per step**: a velocity of `3` moves the body 3 pixels every step, which at the default 60 Hz is exactly what "pixels per frame" meant before (the Mini Golf sample plays the same). If you raise `fixedHz`, divide per-step velocities and friction accordingly.
 

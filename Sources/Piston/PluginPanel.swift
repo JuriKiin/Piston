@@ -202,6 +202,11 @@ final class PluginPanel: NSObject, WKScriptMessageHandler, WKNavigationDelegate,
             alert.addButton(withTitle: dict["ok"] as? String ?? "OK")
             alert.addButton(withTitle: "Cancel")
             alert.beginSheetModal(for: window) { response in reply(response == .alertFirstButtonReturn, response == .alertFirstButtonReturn) }
+        case "game":
+            Task { @MainActor in
+                do { reply(true, try await host.panelGameRequest(pluginID: pluginID, args: dict) ?? NSNull()) }
+                catch { reply(false, error.localizedDescription) }
+            }
         default:
             do { reply(true, try host.panelRequest(pluginID: pluginID, pluginName: pluginName, op: op, args: dict) ?? NSNull()) }
             catch { reply(false, error.localizedDescription) }
@@ -251,6 +256,8 @@ final class PluginPanel: NSObject, WKScriptMessageHandler, WKNavigationDelegate,
         notify: (t) => post({ op: 'notify', text: String(t) }),
         close: () => post({ op: 'close' }),
         ui: Object.freeze({ confirm: (t, ok) => call('confirm', { text: String(t), ok: String(ok || 'OK') }) }),
+        // The running game (Game view). Needs "game": ["profile"] under permissions. Resolves { notRunning: true } when nothing is playing.
+        game: Object.freeze({ profile: (action, args) => call('game', Object.assign({}, args || {}, { action: String(action) })) }),
         project: Object.freeze({
           info: () => call('info'),
           list: (dir) => call('list', { path: String(dir || '') }),
