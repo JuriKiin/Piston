@@ -8,6 +8,8 @@ export const BRIDGE_VERSION = 1;
     const q = new URLSearchParams(location.search);
     globalThis.__PISTON_PROJECT__ = { scenes: q.get('scenes') ?? './scenes', prefabs: q.get('prefabs') ?? './prefabs',
         sceneIds: (q.get('sceneIds') ?? '').split(',').filter(Boolean) };
+    const hz = Number(q.get('fixedHz'));
+    if (hz > 0) globalThis.__PISTON_PROJECT__.fixedHz = hz; // project.piston.json "fixedHz": simulation steps per second (GameLoop's default)
 }
 
 export const post = (message) => window.webkit?.messageHandlers?.piston?.postMessage(message);

@@ -54,6 +54,8 @@ final class BuildSystem: @unchecked Sendable {
     /// The design resolution (project.piston.json "resolution"): exported games render at this size and letterbox to fit the window,
     /// exactly like the editor's Game view.
     private var resolution = (width: 800, height: 600)
+    /// project.piston.json "fixedHz": simulation steps per second, passed to the engine (empty = its default, 60).
+    private var fixedHzJS = ""
 
     init(project: URL, engineRoot: URL, templatesRoot: URL) {
         self.project = project
@@ -67,6 +69,7 @@ final class BuildSystem: @unchecked Sendable {
             startScene = cfg["startScene"] as? String
             configuredOrder = cfg["sceneOrder"] as? [String] ?? []
             if let r = cfg["resolution"] as? [String: Any], let w = (r["width"] as? NSNumber)?.intValue, let h = (r["height"] as? NSNumber)?.intValue, w >= 16, h >= 16 { resolution = (w, h) }
+            if let hz = (cfg["fixedHz"] as? NSNumber)?.doubleValue, hz > 0, hz <= 1000 { fixedHzJS = ", fixedHz: \(hz)" }
             title = name
             if let web = (cfg["build"] as? [String: Any])?["web"] as? [String: Any] {
                 outDir = web["outDir"] as? String ?? outDir
@@ -321,7 +324,7 @@ final class BuildSystem: @unchecked Sendable {
         var main = "import { startGame } from '@piston/Player.js';\n// Your game's scripts register their entities, components and scenes when imported.\n"
         main += "import \(jsString(entryRel));\n"
         if v.manifestURL != nil { main += "import \(jsString("./" + scenesDir + "/index.js"));\n" }
-        main += "\nglobalThis.__PISTON_PROJECT__ = { scenes: \(jsString("./" + scenesDir)), prefabs: './prefabs', sceneIds: \(jsArray(v.sceneOrder)), resolution: [\(resolution.width), \(resolution.height)] };\n"
+        main += "\nglobalThis.__PISTON_PROJECT__ = { scenes: \(jsString("./" + scenesDir)), prefabs: './prefabs', sceneIds: \(jsArray(v.sceneOrder)), resolution: [\(resolution.width), \(resolution.height)]\(fixedHzJS) };\n"
         main += "startGame({ canvas: document.getElementById('game'), startScene: \(jsString(v.start)) });\n"
         try main.write(to: out.appendingPathComponent("main.js"), atomically: true, encoding: .utf8)
 
@@ -381,7 +384,7 @@ final class BuildSystem: @unchecked Sendable {
         var main = "import { startGame } from '@piston/Player.js';\nimport { installMadeWithPiston } from '@piston/MadeWithPiston.js';\nimport data from './data.js';\n"
         main += "import \(jsString(copied(v.entryURL)));\n"
         if let m = v.manifestURL { main += "import \(jsString(copied(m)));\n" }
-        main += "globalThis.__PISTON_PROJECT__ = { scenes: \(jsString("./" + scenesDir)), prefabs: './prefabs', sceneIds: \(jsArray(v.sceneOrder)), resolution: [\(resolution.width), \(resolution.height)], release: true };\n"
+        main += "globalThis.__PISTON_PROJECT__ = { scenes: \(jsString("./" + scenesDir)), prefabs: './prefabs', sceneIds: \(jsArray(v.sceneOrder)), resolution: [\(resolution.width), \(resolution.height)]\(fixedHzJS), release: true };\n"
         // "Made with Piston" is compiled into every Release bundle (and obfuscated with it), and the Player refuses to start a release without it.
         main += "installMadeWithPiston();\n"
         main += "startGame({ canvas: document.getElementById('game'), startScene: \(jsString(v.start)), data });\n"

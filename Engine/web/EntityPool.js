@@ -91,6 +91,7 @@ export class EntityPool {
         entity.lifetime = null;
         this.liveCount++;
         if (this.onAcquire) this.onAcquire(entity, ...args);
+        entity.rigidbody?.resetSweep?.(); // a recycled entity jumps to its new spawn point: that is not movement to sweep (continuous collision)
         return entity;
     }
 

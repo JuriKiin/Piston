@@ -164,6 +164,8 @@ export function serializeEntity(entity) {
             mass: rb.mass,
             isStatic: rb.isStatic,
             useGravity: rb.useGravity,
+            kinematic: !!rb.kinematic,
+            continuous: !!rb.continuous,
         };
         if (rb.collider) {
             data.collider = { enabled: rb.collider.enabled, isTrigger: rb.collider.isTrigger, isInverse: rb.collider.isInverse };
@@ -255,6 +257,8 @@ function applyEntityData(entity, saved) {
         rb.mass = saved.rigidbody.mass;
         rb.isStatic = saved.rigidbody.isStatic;
         rb.useGravity = saved.rigidbody.useGravity;
+        rb.kinematic = saved.rigidbody.kinematic ?? false; // older saves predate these two
+        rb.continuous = saved.rigidbody.continuous ?? false;
         if (rb.collider && saved.collider) {
             rb.collider.enabled = saved.collider.enabled;
             rb.collider.isTrigger = saved.collider.isTrigger;
