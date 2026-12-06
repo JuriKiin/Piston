@@ -47,6 +47,8 @@ Try a sample from the Hub, or build one from the command line:
 
 The editor has automated checks: `Piston.app/Contents/MacOS/Piston --selftest` (needs an unlocked, awake display), and the engine has Node tests in `Engine/web/tests` (`node Engine/web/tests/<file>.test.mjs`).
 
+To ship a signed, notarized build (opens without the right-click step), see [docs/RELEASING.md](docs/RELEASING.md).
+
 ## Layout
 
 ```
