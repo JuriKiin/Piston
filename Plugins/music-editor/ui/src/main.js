@@ -61,8 +61,8 @@ async function openSong(name) {
     try { setSong(M.deserialize(await P.readSong(name)), name); say(`Opened ${P.songPath(name)}`, 'ok'); }
     catch (e) { say(`Couldn't open ${name}: ${e.message}`, 'err'); }
 }
-async function save() {
-    if (doc.busy) return;
+async function save(force = false) {
+    if (doc.busy && !force) return;
     const slug = fileSlug(song.name), text = M.serialize(song);
     if (!P.inPiston) { P.download(slug + '.song.json', text, 'application/json'); doc.dirty = false; syncWhere(); return; }
     if (!doc.project) { say('Open a project in Piston first', 'err'); return; }
@@ -80,7 +80,7 @@ async function exportWav() {
         const { samples, sampleRate } = await renderSong(song, { loop: true });
         const wav = encodeWav(samples, sampleRate), secs = (samples.length / sampleRate).toFixed(1);
         if (!P.inPiston) { P.download(slug + '.wav', wav, 'audio/wav'); say(`Exported ${slug}.wav (${secs}s loop)`, 'ok'); return; }
-        if (doc.dirty || doc.file !== slug) await save();   // the editable source goes next to the audio (first, so a .wav always has one)
+        if (doc.dirty || doc.file !== slug) await save(true);   // the editable source goes next to the audio (first, so a .wav always has one)
         await P.writeWav(slug, toBase64(wav));
         say(`Exported ${P.wavPath(slug)} (${secs}s loop, ${(wav.length / 1048576).toFixed(1)} MB). Play it with an Audio Source on the "music" bus.`, 'ok');
         P.notify(`Music Editor: exported ${P.wavPath(slug)}`);
@@ -124,7 +124,7 @@ $('zoomOut').onclick = () => { ui.zoom = Math.max(1, ui.zoom / 1.4); };
 $('name').oninput = () => { song.name = $('name').value.slice(0, 40); changed(false); };
 $('name').onchange = () => { if (!$('name').value.trim()) { song.name = 'Song'; syncBar(); } };
 $('new').onclick = async () => { if (!doc.dirty || await P.ask('Discard unsaved changes to this song?', 'Discard')) setSong(M.createSong(), null); };
-$('save').onclick = save;
+$('save').onclick = () => save();
 $('export').onclick = exportWav;
 $('songs').onchange = () => { const n = $('songs').value; $('songs').value = ''; if (n) openSong(n); };
 $('load').onclick = () => $('file').click();
