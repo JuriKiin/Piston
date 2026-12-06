@@ -91,6 +91,22 @@ setupReceiver({
         return loop.simSteps;
     },
 
+    // The engine Profiler (Engine/web/Profiler.js), driven by the Profiler plugin panel through the editor. Tunables change only this
+    // instance, which Stop throws away.
+    profiler({ action, since = 0, deep = false, id, value }) {
+        const p = loop.profiler;
+        switch (action) {
+            case 'start': return p.start({ deep });
+            case 'stop': return p.stop();
+            case 'deep': p.setDeep(deep); return p.status();
+            case 'resetDeep': p.resetDeep(); return p.status();
+            case 'poll': return p.on ? p.poll(since) : { status: p.status(), playState: loop.playState };
+            case 'set': return p.setTunable(id, value);
+            case 'resetTunables': return p.resetTunables();
+            default: throw new Error(`Unknown profiler action ${action}`);
+        }
+    },
+
     getPlayInfo() {
         return {
             playState: loop.playState,

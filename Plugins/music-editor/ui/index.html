@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Music Editor</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <header id="bar">
+    <div class="grp">
+      <button id="play" class="big go" aria-label="play">▶</button>
+      <button id="stop" class="big" aria-label="stop">■</button>
+      <button id="loop" class="tog on" aria-label="loop">🔁</button>
+      <span id="time" class="readout">1.1</span>
+    </div>
+    <div class="grp">
+      <button id="bpmDn" class="sm">−</button><input id="bpm" class="num" type="number" min="30" max="300"><button id="bpmUp" class="sm">＋</button>
+      <span class="sep">♩</span>
+    </div>
+    <div class="grp">
+      <select id="num"></select><span class="sep">/</span><select id="den"></select>
+    </div>
+    <div class="grp">
+      <button id="barDn" class="sm">−</button><input id="bars" class="num" type="number" min="1" max="128"><button id="barUp" class="sm">＋</button>
+      <span class="sep">▮▮</span>
+    </div>
+    <div class="grp" id="snaps"></div>
+    <div class="grp">
+      <button id="pencil" class="tog on" aria-label="draw">✎</button>
+      <button id="eraser" class="tog" aria-label="erase">⌫</button>
+      <button id="zoomOut" class="sm">🔍−</button><button id="zoomIn" class="sm">🔍＋</button>
+    </div>
+    <div class="grp right">
+      <input id="name" class="name" maxlength="40" spellcheck="false" aria-label="song name" title="Song name (also its file name)">
+      <select id="songs" title="Open a song from assets/music"></select>
+      <button id="new" class="sm" title="New song">New</button>
+      <button id="load" class="sm" title="Open a song file">Open…</button>
+      <button id="save" class="sm" title="Save to assets/music (⌘S)">Save</button>
+      <button id="export" class="sm" title="Render a looping .wav into assets/music for your game">Export WAV</button>
+      <input id="file" type="file" accept=".json,application/json" hidden>
+    </div>
+  </header>
+  <div id="main">
+    <aside id="tracks"></aside>
+    <div id="roll"><canvas id="cv"></canvas></div>
+  </div>
+  <footer id="status"><span id="msg"></span><span id="where"></span></footer>
+</div>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

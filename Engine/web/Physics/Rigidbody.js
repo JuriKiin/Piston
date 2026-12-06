@@ -14,9 +14,41 @@ export class Rigidbody {
         this.lockRotation = lockRotation ?? false;
         this.angularVelocity = 0; // degrees/sec, matching Transform.rotation's units
         this._restTimer = 0; // how long velocity + angularVelocity have both been near-zero
+        // Kinematic: moved by its own velocity or by script, never by gravity, friction damping or collisions, but it still pushes dynamic
+        // bodies it runs into (it counts as infinite mass in the solver, like a static body, except that its velocity is used). Collision
+        // and trigger callbacks still fire. For script-moved actors (bullets, enemies, moving platforms) this also skips the per-step
+        // gravity/friction work. A kinematic body against a static or another kinematic body only reports contacts; nothing is resolved.
+        this.kinematic = false;
+        // Continuous collision: the step's movement is swept (see PhysicsEngine.sweepContinuous) so a fast, small body can't skip
+        // through something thinner than its step length. Opt-in, because it costs a few extra overlap tests for each such body.
+        this.continuous = false;
+    }
+
+    /** Records where a continuous body starts this step (GameLoop calls it before entity updates). */
+    beginSweep() {
+        const p = this.collider?.entity?.transform?.position;
+        if (!p) { this._sweep = null; return; }
+        (this._sweep ??= { x: 0, y: 0, valid: false });
+        this._sweep.x = p.x; this._sweep.y = p.y; this._sweep.valid = true;
+        this.collider._sweptHits?.clear();
+    }
+
+    /** Call after teleporting a continuous body (setting its position to somewhere it did not travel to), so this step's jump is not
+     * swept for hits along the way. EntityPool.acquire() does it for you. */
+    resetSweep() {
+        if (this._sweep) this._sweep.valid = false;
+    }
+
+    /** 1/mass as the solver sees it: 0 for static and kinematic bodies (infinite mass, never pushed). */
+    get inverseMass() {
+        return this.isStatic || this.kinematic ? 0 : 1 / this.mass;
     }
 
     update() {
+        if (this.kinematic) {
+            if (this.collider && this.collider.enabled) this.collider.getBounds();
+            return;
+        }
         if (this.velocity instanceof Vector2) {
             if (this.useGravity) {
                 this.velocity.y -= this.gravity * Constants.DELTA_TIME;
@@ -57,7 +89,7 @@ export class Rigidbody {
      * read as "slow" and would never settle.
      */
     updateRestState() {
-        if (this.isStatic) return;
+        if (this.isStatic || this.kinematic) return;
 
         const isSlow = this.velocity.magnitudeSq() < 0.01 && Math.abs(this.angularVelocity) < 0.5;
         if (isSlow) {
@@ -79,7 +111,7 @@ export class Rigidbody {
      * or if the collider doesn't know its own inertia (getMomentOfInertia unimplemented).
      */
     getInverseInertia() {
-        if (this.isStatic || this.lockRotation) return 0;
+        if (this.isStatic || this.kinematic || this.lockRotation) return 0;
         if (!this.collider || typeof this.collider.getMomentOfInertia !== 'function') return 0;
         const inertia = this.collider.getMomentOfInertia(this.mass);
         return inertia > 0 ? 1 / inertia : 0;

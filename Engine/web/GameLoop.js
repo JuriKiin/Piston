@@ -6,6 +6,7 @@ import { SpatialGrid } from "./Physics/Colliders/SpacialGrid.js";
 import Constants from "./static/Constants.js";
 import { PhysicsEngine } from "./Physics/PhysicsEngine.js";
 import { FixedStep } from "./FixedStep.js";
+import { Profiler, PH } from "./Profiler.js";
 import { PlayState } from "./PlayState.js";
 import { DevToolbar } from "./Debug/DevToolbar.js";
 import { Vector2 } from "./Physics/Vector2.js";
@@ -61,7 +62,10 @@ export default class GameLoop {
      * @param {object} [options]
      * @param {boolean} [options.devTools=true] Set false to omit the Play/Pause/Stop toolbar
      *   and the `window.Piston` bridge the Inspector popup relies on (e.g. for a shipped build).
-     * @param {number} [options.fixedHz=60] Simulation steps per second (see `fixedHz`).
+     * @param {{gridCellSize?: number|'auto', physicsIterations?: number}} [options.tuning] Engine tuning; defaults to the project's `tuning`
+     *   (project.piston.json, handed over as `globalThis.__PISTON_PROJECT__.tuning`).
+     * @param {number} [options.fixedHz] Simulation steps per second (see `fixedHz`). Defaults to the project's `fixedHz`
+     *   (project.piston.json, handed over as `globalThis.__PISTON_PROJECT__.fixedHz`), else 60.
      */
     constructor(canvas, scene, options = {}) {
         this.canvas = canvas;
@@ -75,6 +79,12 @@ export default class GameLoop {
         this.spatialGrid = new SpatialGrid(canvas.width, canvas.height, 128, false, this.ctx); // 128 px cells. Was 10000 (one cell for the whole world = O(n^2) broadphase) with debug-grid drawing always on.
         this.lastTime = null;
         this.physicsEngine = new PhysicsEngine(this.spatialGrid);
+        // Engine tuning a project keeps in project.piston.json "tuning" (for example what the Profiler's auto-tune found); options win.
+        const tuning = { ...(globalThis.__PISTON_PROJECT__?.tuning ?? {}), ...(options.tuning ?? {}) };
+        // "auto": the cell size follows the colliders' typical size (re-checked every 30 steps; see SpatialGrid.autoCellSize).
+        this.autoGridCellSize = tuning.gridCellSize === 'auto';
+        if (tuning.gridCellSize > 0) this.spatialGrid.cellSize = Math.min(4096, Math.max(8, Number(tuning.gridCellSize)));
+        if (tuning.physicsIterations > 0) this.physicsEngine.physicsIterations = Math.min(16, Math.max(1, Math.round(tuning.physicsIterations)));
 
         // Multiplies the simulated time of every step (DELTA_TIME): 1 = normal, 0 = frozen (hit-stop), 0.3 = slow motion. Animators, particles and trails follow it;
         // rigidbody velocities are per-step (a "pixels per frame" value means pixels per fixed step), so physics bodies are not scaled by it. Reset to 1 whenever a scene loads.
@@ -82,9 +92,11 @@ export default class GameLoop {
 
         // The simulation runs in fixed steps (default 60 per second) driven by an accumulator, so game speed does not depend on the display refresh rate.
         // Rendering still happens once per display frame. `simSteps` counts the steps run while Playing (the editor's Step button advances it by exactly one).
-        this.stepper = new FixedStep({ hz: options.fixedHz ?? 60 });
+        this.stepper = new FixedStep({ hz: options.fixedHz ?? globalThis.__PISTON_PROJECT__?.fixedHz ?? 60 });
         this.simSteps = 0;
         this.stepCostMs = 0; // smoothed wall-clock cost of one simulation step; limits catch-up (see update())
+        // Off until something starts it (the Profiler plugin, or `loop.profiler.start()` from the console); while off each hook below is one check.
+        this.profiler = new Profiler(this);
         // Bumped whenever the entity list is rebuilt wholesale (scene load, Stop's restore): anything holding entities across that (EntityPool) must forget them.
         this.generation = 0;
 
@@ -623,6 +635,7 @@ export default class GameLoop {
             this.entities = this.entities.filter(e => !e.destroyed);
         }
         this.activeColliders = this.entities.filter(e => e.active !== false && e.rigidbody && e.rigidbody.collider && e.rigidbody.collider.enabled);
+        this.continuousBodies = this.activeColliders.filter(e => e.rigidbody.continuous);
         this.joints = [];
         for (const e of this.entities) {
             if (!e._hasJoints || e.active === false) continue;
@@ -632,27 +645,45 @@ export default class GameLoop {
 
     /** One fixed simulation step: update every entity, resolve collisions, settle rest state. `DELTA_TIME` is the step length times `timeScale`. */
     #simulate() {
+        const P = this.profiler, prof = P.on;
+        if (prof) P.mark();
         Constants.DELTA_TIME = this.fixedDelta * Math.max(0, this.timeScale);
         this.#sweep(false);
 
-        if (this.activeColliders.length > 0) {
-            this.spatialGrid.update(this.activeColliders);
-        }
+        for (const entity of this.continuousBodies) entity.rigidbody.beginSweep();
+        if (prof) P.lap(PH.sweep);
 
         for (const entity of this.entities) {
             if (entity instanceof Entity && entity.active !== false) {
                 entity.update();
             }
         }
+        if (prof) P.lap(PH.scripts);
 
         // Joints and chains: after everyone has moved, before collisions, in entity order (so the result is deterministic).
         for (const joint of this.joints) joint.solve();
+        if (prof) P.lap(PH.joints);
+
+        // The broadphase grid is built from where everything is now, after this step's movement. (It used to be built before the
+        // updates, so a body that had just crossed into a new 128 px cell was looked up in its new cell while the grid still held the
+        // others in their old ones: a pair moving together could lose contact for one step and fire a spurious exit + enter.)
+        if (this.activeColliders.length > 0) {
+            if (this.autoGridCellSize && this.simSteps % 30 === 0) this.spatialGrid.cellSize = SpatialGrid.autoCellSize(this.activeColliders);
+            this.spatialGrid.update(this.activeColliders);
+        }
+        if (prof) P.lap(PH.grid);
+
+        // Fast bodies marked `rigidbody.continuous`: catch what they passed through during the step (see PhysicsEngine.sweepContinuous).
+        if (this.continuousBodies.length > 0) this.physicsEngine.sweepContinuous(this.continuousBodies);
+        if (prof) P.lap(PH.ccd);
 
         this.physicsEngine.handleCollisions(this.activeColliders);
+        if (prof) P.lap(PH.collide);
 
         for (const entity of this.entities) {
             if (entity.active !== false) entity.rigidbody?.updateRestState();
         }
+        if (prof) P.lap(PH.rest);
 
         this.simSteps++;
         input.endStep();
@@ -663,6 +694,7 @@ export default class GameLoop {
         const t0 = performance.now();
         this.#simulate();
         const cost = performance.now() - t0;
+        if (this.profiler.on) this.profiler.step(cost);
         this.stepCostMs = this.stepCostMs === 0 ? cost : this.stepCostMs * 0.8 + cost * 0.2;
     }
 
@@ -681,6 +713,7 @@ export default class GameLoop {
     update(nowMs = performance.now()) {
         // --- Time Management ---
         if (!this.lastTime) this.lastTime = nowMs;
+        if (this.profiler.on) this.profiler.frameBegin(nowMs);
         const rawDeltaTime = (nowMs - this.lastTime) / 1000;
         this.lastTime = nowMs;
 
@@ -704,9 +737,43 @@ export default class GameLoop {
         }
 
         this.#render();
+        if (this.profiler.on) this.profiler.frameEnd();
+    }
+
+    /**
+     * The World and Screen draw lists, each sorted by sortingOrder (stable: ties keep entity-list order). Rebuilding them meant two
+     * filters and two sorts every frame, with getSortingOrder() called inside the comparator. Now one pass over the entities checks
+     * whether anything that decides the lists changed since the last frame (the entity at each index, its active flag, space and
+     * sortingOrder); only then are the lists rebuilt. The check allocates nothing, and the result is the same as sorting every frame.
+     */
+    #renderLists() {
+        const entities = this.entities;
+        const c = this._renderCache ??= { entities: [], spaces: [], orders: [], world: [], screen: [], rebuilds: 0 };
+        let dirty = c.entities.length !== entities.length;
+        for (let i = 0; i < entities.length; i++) {
+            const e = entities[i];
+            const live = e instanceof Entity && e.active !== false;
+            const space = !live ? -1 : (e.space ?? 'World') === 'World' ? 0 : e.space === 'Screen' ? 1 : 2;
+            const order = live ? e.getSortingOrder() : 0;
+            if (!dirty && c.entities[i] === e && c.spaces[i] === space && Object.is(c.orders[i], order)) continue;
+            dirty = true; c.entities[i] = e; c.spaces[i] = space; c.orders[i] = order;
+        }
+        if (!dirty) return c;
+        c.entities.length = c.spaces.length = c.orders.length = entities.length;
+        const world = [], screen = [], order = new Map();
+        for (let i = 0; i < entities.length; i++) {
+            const space = c.spaces[i];
+            if (space === 0) world.push(entities[i]); else if (space === 1) screen.push(entities[i]); else continue;
+            order.set(entities[i], c.orders[i]);
+        }
+        const byOrder = (a, b) => order.get(a) - order.get(b);
+        c.world = world.sort(byOrder); c.screen = screen.sort(byOrder); c.rebuilds++;
+        return c;
     }
 
     #render() {
+        const P = this.profiler, prof = P.on;
+        if (prof) P.mark();
         this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
         if (this.scene?.backgroundColor) {
             this.ctx.fillStyle = this.scene.backgroundColor;
@@ -719,42 +786,45 @@ export default class GameLoop {
         // of where the camera's looking, while everything else ('World', the default - true for
         // any entity that doesn't declare `space` at all) renders inside the camera transform so
         // it pans/zooms with the rest of the world. Sorted within each pass by sortingOrder (see
-        // Entity.getSortingOrder) rather than plain array order, so an "Order" set on a renderer
-        // component actually controls what's drawn in front of what - Array.sort is stable, so
-        // entities that tie keep their existing relative order instead of jittering between frames.
-        const byOrder = (a, b) => a.getSortingOrder() - b.getSortingOrder();
-        const worldEntities = this.entities.filter(e => e instanceof Entity && e.active !== false && (e.space ?? 'World') === 'World').sort(byOrder);
-        const screenEntities = this.entities.filter(e => e instanceof Entity && e.active !== false && e.space === 'Screen').sort(byOrder);
+        // Entity.getSortingOrder), ties in entity-list order. The sorted lists are cached and only
+        // rebuilt when something that affects them changes (see #renderLists).
+        const { world: worldEntities, screen: screenEntities } = this.#renderLists();
+        const camera = this.camera; // one scan per frame instead of one per use
+        if (prof) { P.lap(PH.lists); if (P.deep) P.renderBegin(camera); }
 
         const post = this.#activePostProcess();
         if (post) {
             // World -> offscreen scene canvas -> lights, bloom, grade, vignette -> main canvas. Screen-space UI is drawn afterwards, unaffected.
             const { scene } = post.surfaces(this.canvas.width, this.canvas.height);
             const sctx = scene.ctx;
+            if (prof) P.instrument(sctx);
             sctx.setTransform(1, 0, 0, 1, 0, 0);
             sctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
             if (this.scene?.backgroundColor) { sctx.fillStyle = this.scene.backgroundColor; sctx.fillRect(0, 0, this.canvas.width, this.canvas.height); }
             Light2D.collected.length = 0; Light2D.collecting = true;
             sctx.save();
-            if (this.camera) this.camera.apply(sctx, this.canvas.width, this.canvas.height);
+            if (camera) camera.apply(sctx, this.canvas.width, this.canvas.height);
             for (const entity of worldEntities) entity.render(sctx);
             sctx.restore();
             Light2D.collecting = false;
-            post.render(this.ctx, { width: this.canvas.width, height: this.canvas.height, lights: Light2D.collected, applyCamera: (c) => this.camera?.apply(c, this.canvas.width, this.canvas.height) });
+            if (prof) P.lap(PH.world);
+            post.render(this.ctx, { width: this.canvas.width, height: this.canvas.height, lights: Light2D.collected, applyCamera: (c) => camera?.apply(c, this.canvas.width, this.canvas.height) });
             this.ctx.save();
-            if (this.camera) this.camera.apply(this.ctx, this.canvas.width, this.canvas.height);
+            if (camera) camera.apply(this.ctx, this.canvas.width, this.canvas.height);
             this.devToolbar?.inspector?.renderGizmo(this.ctx, 'World');
             this.ctx.restore();
+            if (prof) P.lap(PH.post);
         } else {
             this.ctx.save();
-            if (this.camera) {
-                this.camera.apply(this.ctx, this.canvas.width, this.canvas.height);
+            if (camera) {
+                camera.apply(this.ctx, this.canvas.width, this.canvas.height);
             }
             for (const entity of worldEntities) {
                 entity.render(this.ctx);
             }
             this.devToolbar?.inspector?.renderGizmo(this.ctx, 'World');
             this.ctx.restore();
+            if (prof) P.lap(PH.world);
         }
 
         this.ctx.save();
@@ -763,6 +833,7 @@ export default class GameLoop {
         }
         this.devToolbar?.inspector?.renderGizmo(this.ctx, 'Screen');
         this.ctx.restore();
+        if (prof) P.lap(PH.screen);
     }
 
     /** The first enabled PostProcess component in the scene that would change the picture, or null (then the plain, cheaper render path is used). */

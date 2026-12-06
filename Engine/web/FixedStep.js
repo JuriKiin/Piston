@@ -13,6 +13,7 @@ export class FixedStep {
         this.maxSteps = maxSteps;
         this.snap = snap;
         this.accumulator = 0;
+        this.dropped = 0; // steps owed but skipped because a frame needed more than maxSteps (the game ran slow); the Profiler reports it
         this.setRate(hz);
     }
 
@@ -34,7 +35,7 @@ export class FixedStep {
         this.accumulator += dt;
         let steps = 0;
         while (this.accumulator >= this.step - 1e-9 && steps < this.maxSteps) { this.accumulator -= this.step; steps++; }
-        if (this.accumulator >= this.step - 1e-9) this.accumulator = 0; // over the cap: drop the backlog
+        if (this.accumulator >= this.step - 1e-9) { this.dropped += Math.floor(this.accumulator / this.step + 1e-9); this.accumulator = 0; } // over the cap: drop the backlog
         if (this.accumulator < 0) this.accumulator = 0;
         return steps;
     }

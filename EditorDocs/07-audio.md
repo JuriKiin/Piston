@@ -35,5 +35,17 @@ Turn **Allow overlap** off to make a source restart instead of layering, for exa
 ## Browsers and autoplay
 Browsers only allow sound after the player has clicked or pressed a key. The engine unlocks audio on the first gesture automatically, so a sound requested earlier simply starts once the page is allowed to make noise.
 
+## Making music: the Music Editor
+**Plugins ▸ Music Editor…** opens a piano roll and drum grid in its own window (approve it once: it writes into `assets/music`). Add tracks (piano, guitar, bass, strings, lead, drums), draw notes, set tempo, time signature, bars and snap, and press Space to play.
+
+- **Save** (⌘S) keeps the editable song as `assets/music/<name>.song.json`. Pick it from the **Open song** list to keep working on it.
+- **Export WAV** renders the song to `assets/music/<name>.wav` as a seamless loop: notes that ring past the last bar are folded back onto the start. Give an entity an **AudioSource** with that clip, Bus `music`, Loop and Play On Start on, or play it from code:
+
+```js
+Piston.audio.play('./assets/music/Theme.wav', { bus: 'music', loop: true });
+```
+
+The instruments are synthesized (no samples), so songs are small and the `.wav` is the only thing your game ships.
+
 ## Formats
 Use `.wav`, `.mp3`, `.ogg` or `.m4a`. Keep short effects as `.wav` or `.ogg`.

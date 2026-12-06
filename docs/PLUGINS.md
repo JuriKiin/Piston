@@ -1,6 +1,6 @@
 # Plugins and project tooling
 
-> **Status:** v1 is built (now with declared network/file-write permissions, a native search dialog, and a built-in Google Fonts plugin) (see EditorDocs/12-plugins.md): JavaScriptCore host, menu commands, `scene.edit`, `afterBundle` build hook, project-trust prompt. Inspector panels, importers, tools and templates below are still design only.
+> **Status:** v1 is built (now with declared network/file-write permissions, a native search dialog, panel windows with the plugin's own HTML UI, and built-in Google Fonts and Music Editor plugins) (see EditorDocs/12-plugins.md): JavaScriptCore host, menu commands, `scene.edit`, `afterBundle` build hook, project-trust prompt. Inspector panels, importers, tools and templates below are still design only.
 
 Question: can a *project* extend the editor and the build with things that aren't built into Piston?
 

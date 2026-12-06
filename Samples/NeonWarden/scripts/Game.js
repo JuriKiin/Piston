@@ -88,6 +88,7 @@ if (typeof window !== 'undefined') window.NeonWarden = Game;
 export function addBody(entity, radius, layer, onEnter) {
     const rb = new Rigidbody();
     rb.useGravity = false; rb.mass = 1;
+    rb.kinematic = true; // every actor moves itself; the rigidbody only carries the trigger collider (no gravity/friction work per step)
     rb.collider = new CircleCollider(entity, radius);
     rb.collider.isTrigger = true;
     rb.collider.layer = layer;

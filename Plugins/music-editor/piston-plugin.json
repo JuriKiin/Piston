@@ -1,0 +1,17 @@
+{
+  "name": "Music Editor",
+  "id": "com.piston.musiceditor",
+  "version": "1.0.0",
+  "main": "index.js",
+  "permissions": {
+    "write": ["assets/music"]
+  },
+  "contributes": {
+    "menus": [
+      { "title": "Music Editor…", "command": "open" }
+    ],
+    "panels": [
+      { "id": "editor", "title": "Music Editor", "page": "ui/index.html", "width": 1180, "height": 720 }
+    ]
+  }
+}

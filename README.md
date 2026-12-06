@@ -22,7 +22,7 @@ A native macOS editor for making 2D games, with its own web engine. Build a game
 
 - **Editor:** scene view and game view, hierarchy, inspector, play/pause/step, console, a code editor, a sprite painter, a timeline animation editor and in-app docs.
 - **Engine:** entities and components, 2D physics with joints and rope chains, particles, trails, beams, lights and post-processing (bloom, vignette, grading), audio, animation, scene flow. A fixed-timestep simulation keeps physics independent of the display's refresh rate.
-- **Plugins:** extend the editor from JavaScript (permissions are declared and approved per plugin).
+- **Plugins:** extend the editor from JavaScript (permissions are declared and approved per plugin). Built in: a **Music Editor** (piano roll, drum grid, procedural instruments, exports looping `.wav` into your project) and **Google Fonts**.
 - **Builds:** a development build for quick testing, or a release build that bundles, minifies and obfuscates your game into one file. Every release opens with a short *Made with Piston* splash.
 - **Samples:** *Mini Golf* (nine holes, menus, scorecard) and *Neon Warden*.
 

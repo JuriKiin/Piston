@@ -3,7 +3,7 @@
  *
  * Each call moves the bodies along the line between them so their distance moves toward `length` by `stiffness` (0..1) of the error, split by inverse mass.
  * The same displacement is added to a dynamic body's velocity (velocities are per step, so a displacement per step IS a velocity), which keeps momentum
- * and lets a hanging chain swing. A body counts as immovable (inverse mass 0) when it has no Rigidbody (moved by script), is static, or is pinned.
+ * and lets a hanging chain swing. A body counts as immovable (inverse mass 0) when it has no Rigidbody (moved by script), is static or kinematic, or is pinned.
  * Nothing here is random or time-dependent, so the result is identical on every machine for the same inputs and step order.
  *
  * @param {object} a Entity A (transform.position, optional rigidbody)
@@ -41,7 +41,7 @@ export function solveDistance(a, b, length, { anchor = null, stiffness = 1, maxO
 
 function invMass(e, pinned) {
     const rb = e.rigidbody;
-    if (pinned || !rb || rb.isStatic || !(rb.mass > 0)) return 0;
+    if (pinned || !rb || rb.isStatic || rb.kinematic || !(rb.mass > 0)) return 0;
     return 1 / rb.mass;
 }
 

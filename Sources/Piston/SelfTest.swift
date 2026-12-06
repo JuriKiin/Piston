@@ -816,6 +816,61 @@ enum SelfTest {
                           "created \(created), reloaded \(reloaded), status '\(model.status)'")
                 } else { check("a new plugin can be scaffolded", false) }
                 model.pluginDialog = nil
+
+                // The built-in Music Editor: a plugin with its own window (a panel). It asks for approval because it writes
+                // assets/music; its page reads the project, writes only there, can't reach the network, and exports a .wav.
+                let music = model.plugins.plugins.first { $0.id == "com.piston.musiceditor" }
+                check("the built-in Music Editor is found with its panel and asks for approval (writes assets/music only)",
+                      music?.isBuiltIn == true && music?.state == .needsTrust && music?.write == ["assets/music"] && music?.network == [] && music?.panels.first?.page == "ui/index.html",
+                      "state \(String(describing: music?.state)), write \(music?.write ?? []), panels \(music?.panels.map(\.id) ?? [])")
+                model.plugins.trust("com.piston.musiceditor")
+                model.plugins.run(plugin: "com.piston.musiceditor", command: "open")
+                let panel = model.plugins.panels["com.piston.musiceditor/editor"]
+                var pageReady = false
+                for _ in 0..<40 where !pageReady {
+                    try? await Task.sleep(nanoseconds: 250_000_000)
+                    pageReady = ((try? await panel?.webView.evaluateJavaScript("!!(window.piston && window.pme && document.getElementById('cv'))")) as? Bool) == true
+                }
+                var pageState = ""
+                if !pageReady {
+                    pageState = ((try? await panel?.webView.evaluateJavaScript("JSON.stringify({ url: location.href, state: document.readyState, bridge: typeof window.piston, pme: typeof window.pme, body: document.body ? document.body.innerText.slice(0, 80) : null })")) as? String) ?? "no answer"
+                    pageState += " url \(panel?.webView.url?.absoluteString ?? "nil"); logs: " + model.logs.filter { $0.source == "plugin" }.suffix(8).map(\.text).joined(separator: " | ")
+                }
+                check("Plugins ▸ Music Editor… opens the editor in its own window, served from the plugin folder", panel != nil && panel?.window.isVisible == true && pageReady,
+                      "panel \(panel != nil), page ready \(pageReady) \(pageState)")
+                let probe = """
+                const r = {};
+                r.info = await piston.project.info();
+                r.wrote = await piston.project.writeText('assets/music/probe.song.json', '{"tracks":[]}');
+                r.list = await piston.project.list('assets/music');
+                try { await piston.project.writeText('scripts/evil.js', 'x'); r.evil = 'allowed'; } catch (e) { r.evil = 'refused'; }
+                try { await piston.project.readText('../../../../etc/hosts'); r.escape = 'allowed'; } catch (e) { r.escape = 'refused'; }
+                try { await fetch('https://example.com/'); r.net = 'allowed'; } catch (e) { r.net = 'refused'; }
+                try { const res = await fetch('../../../Package.swift'); r.climb = res.ok ? 'allowed' : 'refused'; } catch (e) { r.climb = 'refused'; }
+                pme.song.name = 'Selftest Tune';
+                document.getElementById('export').click();
+                return JSON.stringify(r);
+                """
+                let raw = (try? await panel?.webView.callAsyncJavaScript(probe, arguments: [:], in: nil, contentWorld: .page)) as? String
+                let r = raw.flatMap { (try? JSONSerialization.jsonObject(with: Data($0.utf8))) as? [String: Any] } ?? [:]
+                check("a panel page reads the project and writes only into its declared folder; no network, no files outside the plugin",
+                      (r["info"] as? [String: Any])?["open"] as? Bool == true && (r["list"] as? [String])?.contains("probe.song.json") == true
+                        && r["evil"] as? String == "refused" && r["escape"] as? String == "refused" && r["net"] as? String == "refused" && r["climb"] as? String == "refused"
+                        && !FileManager.default.fileExists(atPath: proj.appendingPathComponent("scripts/evil.js").path),
+                      raw ?? "no answer from the page")
+                let wav = proj.appendingPathComponent("assets/music/Selftest_Tune.wav")
+                var wavBytes = 0
+                for _ in 0..<40 where wavBytes == 0 {
+                    try? await Task.sleep(nanoseconds: 250_000_000)
+                    wavBytes = (try? FileManager.default.attributesOfItem(atPath: wav.path)[.size] as? Int) ?? 0
+                }
+                let header = (try? Data(contentsOf: wav).prefix(4)).map { String(decoding: $0, as: UTF8.self) } ?? ""
+                check("Export WAV renders the song into assets/music as a .wav next to its .song.json",
+                      header == "RIFF" && wavBytes > 44 && FileManager.default.fileExists(atPath: proj.appendingPathComponent("assets/music/Selftest_Tune.song.json").path),
+                      "wav \(wavBytes) bytes, header '\(header)'")
+                panel?.close()
+                try? await Task.sleep(nanoseconds: 300_000_000)
+                check("closing the Music Editor window releases it", model.plugins.panels["com.piston.musiceditor/editor"] == nil)
             }
             // Stable ids: a scene with a missing id, a duplicate id and a dangling parent is repaired; the engine validator reports problems.
             do {
@@ -971,6 +1026,59 @@ enum SelfTest {
                   "state \(nw?.playState ?? "?"), frames \(nw?.frames ?? -1), game entities \(nw?.entityCount ?? -1) vs scene \(model.entities.count)", needsDisplay: true)
             check("Neon Warden raised no runtime errors", model.logs.filter { $0.level == "error" }.count == nwErrorsBefore,
                   model.logs.filter { $0.level == "error" }.suffix(3).map { $0.text }.joined(separator: " | "))
+
+            // The built-in Profiler: a panel that reads the engine profiler in the running game (piston.game.profile, only with
+            // permissions.game ["profile"]), changes engine tunables on that run, and saves "tuning" to project.piston.json.
+            let prof = model.plugins.plugins.first { $0.id == "com.piston.profiler" }
+            check("the built-in Profiler is found with its panel, game access and project-file write permission",
+                  prof?.isBuiltIn == true && prof?.game == ["profile"] && prof?.write == ["profiles", "project.piston.json"] && prof?.panels.first?.page == "ui/index.html",
+                  "game \(prof?.game ?? []), write \(prof?.write ?? []), state \(String(describing: prof?.state))")
+            model.plugins.trust("com.piston.profiler")
+            model.plugins.run(plugin: "com.piston.profiler", command: "open")
+            let profPanel = model.plugins.panels["com.piston.profiler/profiler"]
+            var recording = false
+            for _ in 0..<60 where !recording {
+                try? await Task.sleep(nanoseconds: 250_000_000)
+                recording = ((try? await profPanel?.webView.evaluateJavaScript("!!(window.pprof && window.pprof.recording && window.pprof.poll && window.pprof.poll.summary && window.pprof.poll.summary.frames > 20)")) as? Bool) == true
+            }
+            let profProbe = """
+            const r = {};
+            const p = window.pprof.poll;
+            r.fps = p.summary.fps; r.frames = p.summary.frames; r.entities = p.scene.entities.active; r.processMB = p.processMB || 0;
+            r.tiles = document.querySelectorAll('.tile').length;
+            await piston.game.profile('deep', { deep: true });
+            await new Promise((res) => setTimeout(res, 1500));
+            const d = await piston.game.profile('poll', { since: 1e12 });
+            r.deepTimings = (d.deep && d.deep.timings.length) || 0;
+            await piston.game.profile('deep', { deep: false });
+            const t = await piston.game.profile('set', { id: 'gridCellSize', value: 'auto' });
+            r.auto = t.find((x) => x.id === 'gridCellSize').value;
+            const cfg = JSON.parse(await piston.project.readText('project.piston.json'));
+            cfg.tuning = { gridCellSize: 'auto' };
+            r.saved = await piston.project.writeText('project.piston.json', JSON.stringify(cfg, null, 2));
+            try { await piston.project.writeText('scripts/x.js', 'x'); r.evil = 'allowed'; } catch (e) { r.evil = 'refused'; }
+            return JSON.stringify(r);
+            """
+            let profRaw = (try? await profPanel?.webView.callAsyncJavaScript(profProbe, arguments: [:], in: nil, contentWorld: .page)) as? String
+            let pr = profRaw.flatMap { (try? JSONSerialization.jsonObject(with: Data($0.utf8))) as? [String: Any] } ?? [:]
+            check("Plugins ▸ Profiler… records the running game: fps, frames, entities, memory of the game's web process, deep per-class timings",
+                  recording && num(pr["fps"]) > 1 && num(pr["entities"]) > 0 && num(pr["processMB"]) > 10 && num(pr["deepTimings"]) > 3 && num(pr["tiles"]) == 10,
+                  profRaw ?? "no answer (recording \(recording))", needsDisplay: true)
+            check("the Profiler changes an engine setting on the running game and saves \"tuning\" to project.piston.json only",
+                  pr["auto"] as? String == "auto" && pr["saved"] as? Bool == true && pr["evil"] as? String == "refused"
+                    && EngineSettings.json(project: nwTmp) == #"{"gridCellSize":"auto"}"# && (model.pageURL("play.html")?.absoluteString.contains("tuning=") ?? false),
+                  "\(profRaw ?? "") settings \(EngineSettings.json(project: nwTmp) ?? "nil")")
+            var refused = false
+            do { _ = try await model.plugins.panelGameRequest(pluginID: "com.piston.musiceditor", args: ["action": "poll"]) } catch { refused = true }
+            check("a plugin without permissions.game can't reach the game", refused)
+            model.stopGame()
+            await model.play()
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            let replay = (try? await model.playHost.request("profiler", ["action": "start"])) != nil
+                ? (try? await model.playHost.request("profiler", ["action": "poll", "since": 0])) as? [String: Any] : nil
+            let gridValue = ((replay?["tunables"] as? [[String: Any]])?.first { $0["id"] as? String == "gridCellSize" })?["value"] as? String
+            check("saved tuning applies at the next Play (the grid follows the colliders)", gridValue == "auto", "grid \(gridValue ?? "nil")")
+            profPanel?.close()
             model.stopGame()
             model.closeProject()
         }

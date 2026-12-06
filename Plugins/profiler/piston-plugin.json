@@ -1,0 +1,18 @@
+{
+  "name": "Profiler",
+  "id": "com.piston.profiler",
+  "version": "1.0.0",
+  "main": "index.js",
+  "permissions": {
+    "game": ["profile"],
+    "write": ["profiles", "project.piston.json"]
+  },
+  "contributes": {
+    "menus": [
+      { "title": "Profiler…", "command": "open" }
+    ],
+    "panels": [
+      { "id": "profiler", "title": "Profiler", "page": "ui/index.html", "width": 1180, "height": 760 }
+    ]
+  }
+}
