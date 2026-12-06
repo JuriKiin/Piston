@@ -19,6 +19,7 @@ struct PluginInfo: Identifiable {
     var hasBuildHook: Bool = false
     var network: [String] = []       // hosts the plugin may fetch from (https only)
     var write: [String] = []         // project folders the plugin may write into
+    var panels: [PluginPanelSpec] = []   // windows with the plugin's own HTML UI (see PluginPanel)
     var isBuiltIn = false
     var state: State
 
@@ -51,6 +52,8 @@ final class PluginHost: ObservableObject {
     var onChange: (() -> Void)?
     var defaults: UserDefaults = .standard   // the self-test swaps in a scratch store so it never touches the user's approvals
     private var contexts: [String: JSContext] = [:]
+    /// Open plugin windows, keyed "pluginID/panelID". They outlive plugin reloads (a reload doesn't close your music).
+    private(set) var panels: [String: PluginPanel] = [:]
     /// Bundled JS of plugins that export `afterBundle`, handed to release builds.
     private(set) var buildHooks: [(name: String, source: String)] = []
     private static let trustKey = "pistonTrustedPlugins"
@@ -178,6 +181,7 @@ final class PluginHost: ObservableObject {
                 info.network = perms?["network"] as? [String] ?? []
                 info.write = (perms?["write"] as? [String] ?? []).map { $0.hasPrefix("./") ? String($0.dropFirst(2)) : $0 }
                 info.isBuiltIn = builtIn
+                info.panels = ((json["contributes"] as? [String: Any])?["panels"] as? [[String: Any]] ?? []).compactMap { PluginPanelSpec($0, pluginName: name) }
                 // Project plugins and anything that can reach the network or write files must be approved once.
                 let needsApproval = !isGlobal || !info.network.isEmpty || !info.write.isEmpty
                 info.state = !needsApproval || isTrusted(id, global: isGlobal) ? .enabled : .needsTrust
@@ -186,6 +190,10 @@ final class PluginHost: ObservableObject {
         }
         plugins = found
         for i in plugins.indices where plugins[i].state == .enabled { activate(i) }
+        // A panel stays open across reloads unless its plugin (or that panel) is gone or no longer enabled.
+        let stale = panels.filter { _, panel in !plugins.contains { $0.id == panel.pluginID && $0.state == .enabled && $0.panels.contains { $0.id == panel.spec.id } } }
+        for panel in stale.values { panel.close() }
+        for panel in panels.values { panel.sendProject(panelProjectInfo) }
     }
 
     /// Project plugins are trusted per project; global and built-in ones once for every project.
@@ -404,6 +412,10 @@ final class PluginHost: ObservableObject {
         let dialogBusy: @convention(block) (String, Bool) -> Void = { [weak self] id, busy in
             MainActor.assumeIsolated { if let d = self?.model.pluginDialog, d.id == id { d.busy = busy } }
         }
+        let openPanelBlock: @convention(block) (String) -> Void = { [weak self] panelID in
+            MainActor.assumeIsolated { self?.openPanel(plugin: pid, panel: panelID) }
+        }
+        native.setValue(openPanelBlock, forProperty: "openPanel")
         native.setValue(fetchBlock, forProperty: "fetch")
         native.setValue(downloadBlock, forProperty: "download")
         native.setValue(writeBlock, forProperty: "writeText")
@@ -429,6 +441,78 @@ final class PluginHost: ObservableObject {
         let clean = rel.hasPrefix("./") ? String(rel.dropFirst(2)) : rel
         guard !clean.isEmpty, !clean.contains(".."), !clean.hasPrefix("/"), dirs.contains(where: { clean == $0 || clean.hasPrefix($0 + "/") }) else { return nil }
         return root.appendingPathComponent(clean)
+    }
+
+    // MARK: Panels (a plugin's own window)
+
+    /// Opens (or brings forward) a panel the plugin declared under `contributes.panels`.
+    func openPanel(plugin pid: String, panel panelID: String) {
+        guard let info = plugins.first(where: { $0.id == pid && $0.state == .enabled }) else { return }
+        guard let spec = info.panels.first(where: { $0.id == panelID }) else {
+            log("error", "no panel \"\(panelID)\": declare it under contributes.panels in piston-plugin.json", plugin: info.name); return
+        }
+        let key = "\(pid)/\(panelID)"
+        if let open = panels[key] { open.show(); return }
+        let panel = PluginPanel(host: self, plugin: info, spec: spec)
+        panel.onClose = { [weak self] in self?.panels[key] = nil }
+        panels[key] = panel
+        panel.show()
+    }
+
+    /// What a panel page sees as `piston.project.info()`.
+    var panelProjectInfo: [String: Any] { ["open": model.projectURL != nil, "name": model.projectURL?.lastPathComponent ?? ""] }
+
+    func panelLog(_ level: String, _ text: String, plugin: String) { log(level, text, plugin: plugin) }
+
+    /// A file inside the open project (reads), never outside it (symlinks resolved).
+    private func projectFile(_ rel: String) -> URL? {
+        guard let root = model.projectURL?.resolvingSymlinksInPath() else { return nil }
+        let clean = rel.hasPrefix("./") ? String(rel.dropFirst(2)) : rel
+        let file = clean.isEmpty ? root : root.appendingPathComponent(clean).standardizedFileURL.resolvingSymlinksInPath()
+        guard file.path == root.path || file.path.hasPrefix(root.path + "/") else { return nil }
+        return file
+    }
+
+    /// Answers a panel page's `window.piston` call. Writes use the same declared folders (and approval) as the plugin's script.
+    func panelRequest(pluginID: String, pluginName: String, op: String, args: [String: Any]) throws -> Any? {
+        func fail(_ text: String) -> NSError { NSError(domain: "Piston", code: 21, userInfo: [NSLocalizedDescriptionKey: text]) }
+        guard let info = plugins.first(where: { $0.id == pluginID }), info.state == .enabled else { throw fail("The plugin is not enabled") }
+        let path = args["path"] as? String ?? ""
+        switch op {
+        case "info":
+            return panelProjectInfo
+        case "notify":
+            model.status = args["text"] as? String ?? ""; return nil
+        case "log":
+            log(args["level"] as? String ?? "log", args["text"] as? String ?? "", plugin: pluginName); return nil
+        case "list":
+            guard model.projectURL != nil else { throw fail("No project is open") }
+            guard let dir = projectFile(path) else { throw fail("\(path) is outside the project") }
+            let names = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
+            return names.filter { !$0.hasPrefix(".") }.sorted()
+        case "exists":
+            guard let file = projectFile(path), file != model.projectURL?.resolvingSymlinksInPath() else { return false }
+            return FileManager.default.fileExists(atPath: file.path)
+        case "readText":
+            guard model.projectURL != nil else { throw fail("No project is open") }
+            guard let file = projectFile(path), let text = try? String(contentsOf: file, encoding: .utf8) else { throw fail("Can't read \(path)") }
+            return text
+        case "writeText", "writeBase64":
+            guard model.projectURL != nil else { throw fail("No project is open") }
+            guard let dest = writableURL(path, dirs: info.write) else { throw fail("Writing to \(path) is not allowed. Declare its folder under permissions.write.") }
+            let data: Data
+            if op == "writeText" { data = Data((args["text"] as? String ?? "").utf8) }
+            else {
+                guard let d = Data(base64Encoded: args["data"] as? String ?? "") else { throw fail("Bad base64 data for \(path)") }
+                data = d
+            }
+            guard data.count <= 40_000_000 else { throw fail("File is larger than 40 MB") }
+            try FileManager.default.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try data.write(to: dest, options: .atomic)
+            return true
+        default:
+            throw fail("Unknown request \(op)")
+        }
     }
 
     /// Calls `__ui.<method>(...)` inside a plugin (dialog search / select / action).
@@ -511,6 +595,7 @@ final class PluginHost: ObservableObject {
       },
       ui: {
         // A search dialog: spec = { title, placeholder, hint, search(query) -> items, select(item) -> { text, actions }, run(actionId, item, report) }
+        openPanel: function(id) { __native.openPanel(String(id)); },
         pick: function(spec) { var id = 'd' + (++__dialogSeq); __dialogs[id] = spec; __native.dialogOpen(id, String(spec.title || ''), String(spec.placeholder || 'Search'), String(spec.hint || '')); return id; }
       }
     };

@@ -77,6 +77,32 @@ A plugin can do more only by **declaring it** in `piston-plugin.json` and gettin
 | `piston.project.exists(path)` | Is there a file at this project path? |
 | `piston.ui.pick(spec)` | A native search dialog: `{ title, placeholder, hint, search(query) → [{ id, title, subtitle }], select(item) → { text, actions: [{ id, title }] }, run(actionId, item, report) → message }`. All three can be `async`. `select` may also return `fontPreview: { sample, files: [{ url, label }] }`: Piston downloads those font files (from your declared hosts only), registers them for the session, and draws the sample text in each at three sizes. |
 
+### Panels: a window with your own UI
+
+For a real interface, declare a **panel**: an HTML page in your plugin folder that Piston shows in its own window.
+
+```json
+"contributes": {
+  "menus":  [{ "title": "Music Editor…", "command": "open" }],
+  "panels": [{ "id": "editor", "title": "Music Editor", "page": "ui/index.html", "width": 1180, "height": 720 }]
+}
+```
+```js
+piston.commands.register('open', () => piston.ui.openPanel('editor'));   // opens it, or brings it to the front
+```
+
+The page is ordinary HTML, CSS and JS modules (canvas, Web Audio and the rest work). It is loaded from your plugin folder only, can't navigate away, and can't reach the network except for hosts declared under `permissions.network`. It talks to Piston through `window.piston` (every call returns a Promise):
+
+| | |
+|---|---|
+| `piston.project.info()` | `{ open, name }` of the open project. The page also gets a `piston:project` event when another project opens. |
+| `piston.project.list(dir)` / `exists(path)` / `readText(path)` | Read inside the project. |
+| `piston.project.writeText(path, text)` / `writeBase64(path, data)` | Write a text or binary file into a declared `write` folder (up to 40 MB). |
+| `piston.ui.confirm(text, okTitle)` | A native yes/no sheet on the panel's window. |
+| `piston.notify(text)` / `console.log` | Status bar message / Console line (source `plugin`). |
+
+A panel keeps running when plugins reload. Debug it with Safari ▸ Develop ▸ Piston, like the Scene view.
+
 Anything not declared is refused with a clear error. Plugins that need no permissions and live in your global folder run without a prompt.
 
 Build hooks: `afterBundle(code, { platform: 'web', mode: 'release' })` returns the new bundle text, or nothing to leave it. Errors become build warnings.
@@ -87,6 +113,10 @@ Build hooks: `afterBundle(code, { platform: 'web', mode: 'release' })` returns t
 
 Google Fonts are open-source licensed rather than public domain: nearly all are the SIL Open Font License (free for any game, commercial included; keep the license file), a few are Apache 2.0 or Ubuntu Font License. The plugin shows the license before you download. Its source is in Piston's `Plugins/google-fonts/` folder and is a good template for a plugin that needs the network.
 
+## Built in: Music Editor
+
+**Plugins ▸ Music Editor…** (approve it once). A piano roll and drum grid with synthesized instruments that saves songs to `assets/music/<name>.song.json` and exports looping `.wav` files next to them for your game. See **Audio ▸ Making music**. Its source is in Piston's `Plugins/music-editor/` folder and is the example of a plugin with a panel.
+
 ## Not yet
 
-Custom Inspector panels, scene-view tools, importers and plugin-supplied script templates are designed but not built (a plugin's only UI today is `piston.ui.pick`). See the example plugin in the Mini Golf sample (`plugins/level-tools`).
+Custom Inspector panels, scene-view tools, importers and plugin-supplied script templates are designed but not built (a plugin's UI today is `piston.ui.pick` or a panel window). See the example plugin in the Mini Golf sample (`plugins/level-tools`).

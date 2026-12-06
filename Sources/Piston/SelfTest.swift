@@ -816,6 +816,56 @@ enum SelfTest {
                           "created \(created), reloaded \(reloaded), status '\(model.status)'")
                 } else { check("a new plugin can be scaffolded", false) }
                 model.pluginDialog = nil
+
+                // The built-in Music Editor: a plugin with its own window (a panel). It asks for approval because it writes
+                // assets/music; its page reads the project, writes only there, can't reach the network, and exports a .wav.
+                let music = model.plugins.plugins.first { $0.id == "com.piston.musiceditor" }
+                check("the built-in Music Editor is found with its panel and asks for approval (writes assets/music only)",
+                      music?.isBuiltIn == true && music?.state == .needsTrust && music?.write == ["assets/music"] && music?.network == [] && music?.panels.first?.page == "ui/index.html",
+                      "state \(String(describing: music?.state)), write \(music?.write ?? []), panels \(music?.panels.map(\.id) ?? [])")
+                model.plugins.trust("com.piston.musiceditor")
+                model.plugins.run(plugin: "com.piston.musiceditor", command: "open")
+                let panel = model.plugins.panels["com.piston.musiceditor/editor"]
+                var pageReady = false
+                for _ in 0..<40 where !pageReady {
+                    try? await Task.sleep(nanoseconds: 250_000_000)
+                    pageReady = ((try? await panel?.webView.evaluateJavaScript("!!(window.piston && window.pme && document.getElementById('cv'))")) as? Bool) == true
+                }
+                check("Plugins ▸ Music Editor… opens the editor in its own window, served from the plugin folder", panel != nil && panel?.window.isVisible == true && pageReady,
+                      "panel \(panel != nil), page ready \(pageReady)")
+                let probe = """
+                const r = {};
+                r.info = await piston.project.info();
+                r.wrote = await piston.project.writeText('assets/music/probe.song.json', '{"tracks":[]}');
+                r.list = await piston.project.list('assets/music');
+                try { await piston.project.writeText('scripts/evil.js', 'x'); r.evil = 'allowed'; } catch (e) { r.evil = 'refused'; }
+                try { await piston.project.readText('../../../../etc/hosts'); r.escape = 'allowed'; } catch (e) { r.escape = 'refused'; }
+                try { await fetch('https://example.com/'); r.net = 'allowed'; } catch (e) { r.net = 'refused'; }
+                try { const res = await fetch('../../../Package.swift'); r.climb = res.ok ? 'allowed' : 'refused'; } catch (e) { r.climb = 'refused'; }
+                pme.song.name = 'Selftest Tune';
+                document.getElementById('export').click();
+                return JSON.stringify(r);
+                """
+                let raw = (try? await panel?.webView.callAsyncJavaScript(probe, arguments: [:], in: nil, in: .page)) as? String
+                let r = raw.flatMap { (try? JSONSerialization.jsonObject(with: Data($0.utf8))) as? [String: Any] } ?? [:]
+                check("a panel page reads the project and writes only into its declared folder; no network, no files outside the plugin",
+                      (r["info"] as? [String: Any])?["open"] as? Bool == true && (r["list"] as? [String])?.contains("probe.song.json") == true
+                        && r["evil"] as? String == "refused" && r["escape"] as? String == "refused" && r["net"] as? String == "refused" && r["climb"] as? String == "refused"
+                        && !FileManager.default.fileExists(atPath: proj.appendingPathComponent("scripts/evil.js").path),
+                      raw ?? "no answer from the page")
+                let wav = proj.appendingPathComponent("assets/music/Selftest_Tune.wav")
+                var wavBytes = 0
+                for _ in 0..<40 where wavBytes == 0 {
+                    try? await Task.sleep(nanoseconds: 250_000_000)
+                    wavBytes = (try? FileManager.default.attributesOfItem(atPath: wav.path)[.size] as? Int) ?? 0
+                }
+                let header = (try? Data(contentsOf: wav).prefix(4)).map { String(decoding: $0, as: UTF8.self) } ?? ""
+                check("Export WAV renders the song into assets/music as a .wav next to its .song.json",
+                      header == "RIFF" && wavBytes > 44 && FileManager.default.fileExists(atPath: proj.appendingPathComponent("assets/music/Selftest_Tune.song.json").path),
+                      "wav \(wavBytes) bytes, header '\(header)'")
+                panel?.close()
+                try? await Task.sleep(nanoseconds: 300_000_000)
+                check("closing the Music Editor window releases it", model.plugins.panels["com.piston.musiceditor/editor"] == nil)
             }
             // Stable ids: a scene with a missing id, a duplicate id and a dangling parent is repaired; the engine validator reports problems.
             do {
