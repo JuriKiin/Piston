@@ -80,8 +80,8 @@ async function exportWav() {
         const { samples, sampleRate } = await renderSong(song, { loop: true });
         const wav = encodeWav(samples, sampleRate), secs = (samples.length / sampleRate).toFixed(1);
         if (!P.inPiston) { P.download(slug + '.wav', wav, 'audio/wav'); say(`Exported ${slug}.wav (${secs}s loop)`, 'ok'); return; }
+        if (doc.dirty || doc.file !== slug) await save();   // the editable source goes next to the audio (first, so a .wav always has one)
         await P.writeWav(slug, toBase64(wav));
-        if (doc.dirty || doc.file !== slug) await save();   // keep the editable source next to the audio
         say(`Exported ${P.wavPath(slug)} (${secs}s loop, ${(wav.length / 1048576).toFixed(1)} MB). Play it with an Audio Source on the "music" bus.`, 'ok');
         P.notify(`Music Editor: exported ${P.wavPath(slug)}`);
     } catch (e) { say(`Export failed: ${e.message}`, 'err'); }
