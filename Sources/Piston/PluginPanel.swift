@@ -81,7 +81,8 @@ final class PluginFileScheme: NSObject, WKURLSchemeHandler {
             return
         }
         let headers = ["Content-Type": Self.mimeType(file.pathExtension), "Content-Length": String(data.count),
-                       "Content-Security-Policy": csp, "Cache-Control": "no-store"]
+                       "Content-Security-Policy": csp, "Cache-Control": "no-store",
+                       "Access-Control-Allow-Origin": "*"]   // module scripts are fetched in CORS mode
         urlSchemeTask.didReceive(HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: headers)!)
         urlSchemeTask.didReceive(data)
         urlSchemeTask.didFinish()
@@ -178,8 +179,7 @@ final class PluginPanel: NSObject, WKScriptMessageHandler, WKNavigationDelegate,
     }
 
     nonisolated func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-        let body = message.body
-        Task { @MainActor in self.receive(body) }
+        MainActor.assumeIsolated { self.receive(message.body) }   // WebKit delivers on the main thread
     }
 
     private func receive(_ body: Any) {
@@ -208,8 +208,11 @@ final class PluginPanel: NSObject, WKScriptMessageHandler, WKNavigationDelegate,
     // MARK: Navigation: the panel's own page only
 
     nonisolated func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-        let scheme = navigationAction.request.url?.scheme
-        decisionHandler(scheme == PluginFileScheme.scheme || scheme == "about" ? .allow : .cancel)
+        let allow = MainActor.assumeIsolated { () -> Bool in
+            let scheme = navigationAction.request.url?.scheme
+            return scheme == PluginFileScheme.scheme || scheme == "about"
+        }
+        decisionHandler(allow ? .allow : .cancel)
     }
 
     nonisolated func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {

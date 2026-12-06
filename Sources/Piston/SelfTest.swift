@@ -831,8 +831,13 @@ enum SelfTest {
                     try? await Task.sleep(nanoseconds: 250_000_000)
                     pageReady = ((try? await panel?.webView.evaluateJavaScript("!!(window.piston && window.pme && document.getElementById('cv'))")) as? Bool) == true
                 }
+                var pageState = ""
+                if !pageReady {
+                    pageState = ((try? await panel?.webView.evaluateJavaScript("JSON.stringify({ url: location.href, state: document.readyState, bridge: typeof window.piston, pme: typeof window.pme, body: document.body ? document.body.innerText.slice(0, 80) : null })")) as? String) ?? "no answer"
+                    pageState += " url \(panel?.webView.url?.absoluteString ?? "nil"); logs: " + model.logs.filter { $0.source == "plugin" }.suffix(8).map(\.text).joined(separator: " | ")
+                }
                 check("Plugins ▸ Music Editor… opens the editor in its own window, served from the plugin folder", panel != nil && panel?.window.isVisible == true && pageReady,
-                      "panel \(panel != nil), page ready \(pageReady)")
+                      "panel \(panel != nil), page ready \(pageReady) \(pageState)")
                 let probe = """
                 const r = {};
                 r.info = await piston.project.info();
@@ -846,7 +851,7 @@ enum SelfTest {
                 document.getElementById('export').click();
                 return JSON.stringify(r);
                 """
-                let raw = (try? await panel?.webView.callAsyncJavaScript(probe, arguments: [:], in: nil, in: .page)) as? String
+                let raw = (try? await panel?.webView.callAsyncJavaScript(probe, arguments: [:], in: nil, contentWorld: .page)) as? String
                 let r = raw.flatMap { (try? JSONSerialization.jsonObject(with: Data($0.utf8))) as? [String: Any] } ?? [:]
                 check("a panel page reads the project and writes only into its declared folder; no network, no files outside the plugin",
                       (r["info"] as? [String: Any])?["open"] as? Bool == true && (r["list"] as? [String])?.contains("probe.song.json") == true
