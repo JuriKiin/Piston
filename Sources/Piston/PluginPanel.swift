@@ -145,10 +145,13 @@ final class PluginPanel: NSObject, WKScriptMessageHandler, WKNavigationDelegate,
 
     /// Network rules first (so not even the first page load can reach an undeclared host), then the page.
     private func load() async {
-        var rules: [[String: Any]] = [["trigger": ["url-filter": "^(https?|wss?|ftp)://"], "action": ["type": "block"]]]
+        // Content-blocker regexes have no alternation (`a|b`): one rule per scheme.
+        var rules: [[String: Any]] = ["^https?://", "^wss?://", "^ftp://"].map { ["trigger": ["url-filter": $0], "action": ["type": "block"]] }
         for h in allowedHosts {
             let escaped = NSRegularExpression.escapedPattern(for: h)
-            rules.append(["trigger": ["url-filter": "^(https|wss)://\(escaped)([:/]|$)"], "action": ["type": "ignore-previous-rules"]])
+            for scheme in ["https", "wss"] {
+                rules.append(["trigger": ["url-filter": "^\(scheme)://\(escaped)[:/]"], "action": ["type": "ignore-previous-rules"]])
+            }
         }
         do {
             let json = String(decoding: try JSONSerialization.data(withJSONObject: rules), as: UTF8.self)
