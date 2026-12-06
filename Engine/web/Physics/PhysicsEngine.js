@@ -9,6 +9,7 @@ export class PhysicsEngine {
     constructor(spatialGrid) {
         this.spatialGrid = spatialGrid;
         this.physicsIterations = 4; // Velocity solver passes per frame, for stable resting/multi-contact resolution
+        this.maxSweepSamples = 64; // most overlap tests per continuous body per step (see sweepContinuous)
     }
 
     handleCollisions(activeColliders) {
@@ -60,6 +61,22 @@ export class PhysicsEngine {
                 }
             }
 
+            // Things a continuous body passed through during this step (see sweepContinuous) but no longer overlaps: they count as
+            // touched this step, so enter fires now and exit on the next step, the same as a slow body passing through them.
+            const swept = colliderA._sweptHits;
+            if (swept && swept.size) {
+                for (const entityB of swept) {
+                    if (currentCollisions.has(entityB) || entityB.active === false || entityB.destroyed) continue;
+                    currentCollisions.add(entityB);
+                    if (!previousCollisions.has(entityB)) {
+                        const colliderB = entityB.rigidbody.collider;
+                        if (colliderA.onCollisionEnter) colliderA.onCollisionEnter(colliderB);
+                        if (colliderB.onCollisionEnter) colliderB.onCollisionEnter(colliderA);
+                    }
+                }
+                swept.clear();
+            }
+
             entityA.rigidbody.collider.activeCollisions = currentCollisions;
         }
 
@@ -80,14 +97,93 @@ export class PhysicsEngine {
         }
     }
 
+    /**
+     * Continuous collision for bodies with `rigidbody.continuous`. A body that moved further this step than half its own smallest
+     * size could have skipped clean over something (a fast bolt over a small enemy, a ball through a thin wall), because the discrete
+     * pass only looks at where things are at the end of the step. This walks the step's path from the position recorded by
+     * `beginSweep()` in samples spaced at most a quarter of the body's smallest size (at most `maxSweepSamples`, beyond which the
+     * spacing grows) and tests each sample against what is near the path:
+     *  - the first solid body touched stops it: it is left at that sample, slightly overlapping, and the normal collision pass then
+     *    resolves the contact (push-out, bounce, friction) as if it had arrived there slowly;
+     *  - a trigger touched on the way (either side a trigger) does not stop it; it is reported through onCollisionEnter in this step's
+     *    collision pass (and onCollisionExit on the next), so a bolt that crosses an enemy in one step still hits it.
+     * Things it already overlapped where the step began are left to the normal pass. Other continuous bodies are swept along their
+     * own paths at the same time; everything else is taken where it is at the end of the step. Movement is whatever changed the position, velocity or script,
+     * so call `rigidbody.resetSweep()` after a teleport.
+     */
+    sweepContinuous(bodies) {
+        for (const entity of bodies) {
+            if (entity.active === false || entity.destroyed) continue;
+            const rb = entity.rigidbody, collider = rb?.collider, from = rb?._sweep;
+            if (!collider || !collider.enabled || collider.isInverse || !from || !from.valid) continue;
+            const pos = entity.transform.position;
+            const endX = pos.x, endY = pos.y, dx = endX - from.x, dy = endY - from.y;
+            const dist = Math.hypot(dx, dy);
+            if (!(dist > 0) || !Number.isFinite(dist)) continue;
+
+            const tb = collider.getTransformedBounds();
+            const left = Math.min(tb.left.x, tb.right.x), right = Math.max(tb.left.x, tb.right.x);
+            const top = Math.min(tb.top.y, tb.bottom.y), bottom = Math.max(tb.top.y, tb.bottom.y);
+            const half = Math.max(0.5, Math.min(right - left, bottom - top) / 2);
+            if (dist <= half) continue; // too slow to skip over anything: the discrete pass sees every contact
+
+            const pad = 2;
+            const near = this.spatialGrid.queryRect(Math.min(left, left - dx) - pad, Math.min(top, top - dy) - pad,
+                Math.max(right, right - dx) + pad, Math.max(bottom, bottom - dy) + pad);
+            // Another continuous body is swept along its own path at the same time (two bolts flying side by side never "cross");
+            // everything else is taken where it is at the end of the step.
+            const pending = [];
+            for (const other of near) {
+                if (other === entity || other.active === false || other.destroyed) continue;
+                const oc = other.rigidbody?.collider;
+                if (!oc || !oc.enabled || !CollisionMatrix.shouldCollide(collider.layer, oc.layer)) continue;
+                const op = other.transform.position, os = other.rigidbody._sweep;
+                const moving = !!(other.rigidbody.continuous && os && os.valid);
+                pending.push({ other, oc, op, ex: op.x, ey: op.y, sx: moving ? os.x : op.x, sy: moving ? os.y : op.y, moving });
+            }
+            if (pending.length === 0) continue;
+
+            const touches = (c, t) => {
+                if (c.moving) { c.op.x = c.sx + (c.ex - c.sx) * t; c.op.y = c.sy + (c.ey - c.sy) * t; c.oc.getBounds?.(); }
+                const hit = !!collider.getCollisionDetails(c.oc);
+                if (c.moving) { c.op.x = c.ex; c.op.y = c.ey; c.oc.getBounds?.(); }
+                return hit;
+            };
+            pos.x = from.x; pos.y = from.y; collider.getBounds?.();
+            for (let k = 0; k < pending.length; k++) if (touches(pending[k], 0)) pending.splice(k--, 1); // touching at the start: the normal pass's
+
+            const spacing = Math.max(half / 2, dist / this.maxSweepSamples);
+            const n = Math.ceil(dist / spacing);
+            let stopped = false;
+            for (let i = 1; i < n && pending.length > 0 && !stopped; i++) { // i = n is the end position: the discrete pass covers it
+                const t = i / n;
+                pos.x = from.x + dx * t; pos.y = from.y + dy * t;
+                collider.getBounds?.(); // polygon colliders cache their world vertices; a containment target's test reads them without refreshing
+                for (let k = 0; k < pending.length; k++) {
+                    const c = pending[k];
+                    if (!touches(c, t)) continue;
+                    if (collider.isTrigger || c.oc.isTrigger) {
+                        (collider._sweptHits ??= new Set()).add(c.other);
+                        pending.splice(k--, 1);
+                    } else {
+                        stopped = true; // leave it here, touching; handleCollisions resolves it
+                        break;
+                    }
+                }
+            }
+            if (!stopped) { pos.x = endX; pos.y = endY; }
+            if (collider.getBounds) collider.getBounds(); // refresh derived geometry (polygon vertices) for the final position
+        }
+    }
+
     correctPosition(entityA, entityB, collisionInfo) {
         const rbA = entityA.rigidbody;
         const rbB = entityB.rigidbody;
         const normal = collisionInfo.normal;
 
         // Calculate inverse mass. Static objects (mass=0) or marked as static have an inverse mass of 0.
-        const invMassA = rbA.isStatic ? 0 : 1 / rbA.mass;
-        const invMassB = rbB.isStatic ? 0 : 1 / rbB.mass;
+        const invMassA = rbA.inverseMass;
+        const invMassB = rbB.inverseMass;
         const invInertiaA = rbA.getInverseInertia();
         const invInertiaB = rbB.getInverseInertia();
 
@@ -121,13 +217,13 @@ export class PhysicsEngine {
 
             const correctionVector = normal.clone().scale(correctionAmount);
 
-            if (!rbA.isStatic) {
+            if (invMassA > 0) {
                 entityA.transform.move(correctionVector.clone().scale(-invMassA));
                 if (invInertiaA > 0) {
                     entityA.transform.rotation -= correctionAmount * rACrossN * invInertiaA * RAD2DEG;
                 }
             }
-            if (!rbB.isStatic) {
+            if (invMassB > 0) {
                 entityB.transform.move(correctionVector.scale(invMassB));
                 if (invInertiaB > 0) {
                     entityB.transform.rotation += correctionAmount * rBCrossN * invInertiaB * RAD2DEG;
@@ -141,8 +237,8 @@ export class PhysicsEngine {
         const rbB = entityB.rigidbody;
         const normal = collisionInfo.normal;
 
-        const invMassA = rbA.isStatic ? 0 : 1 / rbA.mass;
-        const invMassB = rbB.isStatic ? 0 : 1 / rbB.mass;
+        const invMassA = rbA.inverseMass;
+        const invMassB = rbB.inverseMass;
         const invInertiaA = rbA.getInverseInertia();
         const invInertiaB = rbB.getInverseInertia();
 
@@ -214,10 +310,10 @@ export class PhysicsEngine {
     }
 
     #applyLinearAndAngularImpulse(rbA, rbB, rA, rB, impulse, invMassA, invMassB, invInertiaA, invInertiaB) {
-        if (!rbA.isStatic) {
+        if (invMassA > 0) {
             rbA.velocity.subtract(impulse.clone().scale(invMassA));
         }
-        if (!rbB.isStatic) {
+        if (invMassB > 0) {
             rbB.velocity.add(impulse.clone().scale(invMassB));
         }
 

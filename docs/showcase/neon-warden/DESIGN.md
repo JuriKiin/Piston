@@ -125,7 +125,7 @@ Effort: S = under a day, M = a few days, L = a week or more. Priority: P0 blocks
 | 5 | 2D dynamic lights | lit floor from bolts/explosions | `Light2D`, `PostProcess.ambient` | M | P0 | **Built** (additive lightmap, no shadows) |
 | 6 | Trail renderer | bolt and dash streaks | `TrailRenderer` | S-M | P1 | **Built** |
 | 7 | Time scale | hit-stop, slow-mo | `Piston.gameLoop.timeScale` | S | P1 | **Built** |
-| 8 | Physics is per-frame, not per-second; no fixed time step; no CCD | speed varies with refresh rate; fast bolts can tunnel | fixed-step accumulator + dt-scaled rigidbody + swept circles | M | P0 | **Fixed step built (engine round 1)**; velocities stay per step; no CCD yet |
+| 8 | Physics is per-frame, not per-second; no fixed time step; no CCD | speed varies with refresh rate; fast bolts can tunnel | fixed-step accumulator + dt-scaled rigidbody + swept circles | M | P0 | **Fixed step built (engine round 1)**; velocities stay per step; **CCD built (round 2)**: `rigidbody.continuous` sweeps fast bodies, Bolt uses it |
 | 9 | Joints / chains / ropes | the Warden's body | `DistanceJoint`, `RopeChain`, `SpringJoint` | L | P1 | **DistanceJoint + RopeChain built (engine round 1)**, boss chain ported; no SpringJoint/hinge |
 | 10 | Soft bodies | jelly boss segments, squishy pickups | verlet soft-body component | L | P2 | Documented only |
 | 11 | Object pooling | bolts/fx spawn and die constantly (GC hitches) | `Pool` service + `entity.recycle()` | M | P1 | **`EntityPool` built (engine round 1)**, used for bolts, orbs, bursts |
@@ -135,7 +135,7 @@ Effort: S = under a day, M = a few days, L = a week or more. Priority: P0 blocks
 | 15 | Light occlusion / soft shadows | walls and bodies casting shadows | `ShadowCaster` + shadow-map lights | L | P2 | Needs 13 |
 | 16 | Tilemaps and parallax layers | bigger levels | `Tilemap`, `ParallaxLayer` | M each | P1 | Not needed for one arena |
 | 17 | Skeletal / bone animation | richer characters than frame sheets | `Skeleton` + editor | L | P2 | Not built |
-| 18 | Entity render loop allocates per frame | filter+sort per frame, per-entity component copy | cached sorted lists, dirty flags | M | P1 | Measured, documented |
+| 18 | Entity render loop allocates per frame | filter+sort per frame, per-entity component copy | cached sorted lists, dirty flags | M | P1 | **Built (engine round 2)**: sorted draw lists and per-entity component order cached, rebuilt only on change |
 | 19 | Sprite tint / colour multiply | team colours, damage colours | `SpriteRenderer.tint` | S | P1 | Use baked variants |
 | 20 | Audio: music layering, looping with loop points, bus ducking, reverb | boss music switch, ducking | `audio.crossfade`, `setBusDuck` | S-M | P1 | Game-side |
 | 22 | Entities spawned from `start()` are silently lost (the scene loader replaces the entity list after instantiation) | the Director had to move its setup into its first `update()` | `onSceneReady()` hook, or make `GameLoop.add` safe during load | S | P0 | **Fixed (engine round 1)** |
@@ -145,5 +145,5 @@ Effort: S = under a day, M = a few days, L = a week or more. Priority: P0 blocks
 | 26 | Text has no outline/shadow/glow, bold, or letter spacing; fonts beyond generics need Google Fonts or a bundled file | HUD and titles that match the neon look | `Text.stroke`, `Text.shadow`, `Text.glow` | M | P1 | Logo baked into a PNG |
 | 27 | Particles: one texture per emitter, no sprite-sheet frames, no sub-emitters, no per-particle trails, no colour-over-life curve beyond two colours | richer explosions | `ParticleEmitter.frames`, `.trail`, gradients | M | P2 | Several emitters per effect |
 | 28 | Camera has no rotation, no built-in shake/trauma, no bounds/deadzone/multi-target | game-feel | `Camera.rotation`, shake as a generic offset layer | S | P2 | Game-side |
-| 29 | Rigidbody friction/velocity are per frame (see 8); `Entity.update` always runs `rigidbody.update` even for kinematic movers | wasted work for hundreds of script-moved bodies | `rigidbody.kinematic` | S | P1 | Game moves bodies itself |
+| 29 | Rigidbody friction/velocity are per frame (see 8); `Entity.update` always runs `rigidbody.update` even for kinematic movers | wasted work for hundreds of script-moved bodies | `rigidbody.kinematic` | S | P1 | **Built (engine round 2)**: `rigidbody.kinematic`; NeonWarden actors use it |
 | 21 | Editor: no way to author Light2D/PostProcess gizmos or preview lights in Scene view | | Scene view renders post stack | M | P2 | Works for free (same loop), untested in editor |

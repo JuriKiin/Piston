@@ -2224,6 +2224,8 @@ export class Inspector {
                 ...this.#labeled('Mass', this.#numberInput(() => rb.mass, v => rb.mass = v)),
                 ...this.#labeled('Static', this.#checkbox(() => rb.isStatic, v => rb.isStatic = v)),
                 ...this.#labeled('Use Gravity', this.#checkbox(() => rb.useGravity, v => rb.useGravity = v)),
+                ...this.#labeled('Kinematic', this.#checkbox(() => rb.kinematic, v => rb.kinematic = v)),
+                ...this.#labeled('Continuous', this.#checkbox(() => rb.continuous, v => rb.continuous = v)),
             );
 
             const collider = rb.collider;

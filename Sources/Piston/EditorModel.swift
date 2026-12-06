@@ -113,6 +113,8 @@ final class EditorModel: ObservableObject {
     @Published var vertexEditing = false
     @Published var showGameFrame = false
     @Published var gameResolution = CGSize(width: 800, height: 600)
+    /// project.piston.json "fixedHz": simulation steps per second for the game (nil = the engine's default, 60).
+    var fixedHz: Double?
     @Published var snapEnabled = true
     @Published var gridSize = 10.0
     @Published var rotationSnap = 15.0
@@ -207,8 +209,10 @@ final class EditorModel: ObservableObject {
             if let r = cfg["resolution"] as? [String: Any] {
                 gameResolution = CGSize(width: (r["width"] as? NSNumber)?.doubleValue ?? 800, height: (r["height"] as? NSNumber)?.doubleValue ?? 600)
             } else { gameResolution = CGSize(width: 800, height: 600) }
+            fixedHz = (cfg["fixedHz"] as? NSNumber)?.doubleValue
         } else {
             projectName = url.lastPathComponent
+            fixedHz = nil
         }
         scanScenes()
         stopGame()
@@ -272,6 +276,7 @@ final class EditorModel: ObservableObject {
                             URLQueryItem(name: "sceneIds", value: sceneIDs.joined(separator: ",")),
                             URLQueryItem(name: "w", value: String(Int(gameResolution.width))),
                             URLQueryItem(name: "h", value: String(Int(gameResolution.height)))]
+        if let hz = fixedHz, hz > 0 { comps.queryItems?.append(URLQueryItem(name: "fixedHz", value: String(hz))) }
         return comps.url
     }
 

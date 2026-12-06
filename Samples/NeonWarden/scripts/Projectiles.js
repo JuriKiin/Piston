@@ -31,7 +31,7 @@ export class Bolt extends Actor {
         this.main.anchorX = 0.85;
         this.trail = this.addComponent(new TrailRenderer({ lifetime: 0.12, minDistance: 8, startWidth: 7, endWidth: 0, startColor: '#bff6ff', endColor: '#33e6ff', blendMode: 'additive', sortingOrder: 3 }));
         this.addComponent(new Light2D({ color: '#33e6ff', radius: 130, intensity: 0.75 }));
-        addBody(this, 9, Layers.PlayerProjectile, (e) => this.onHit(e));
+        addBody(this, 9, Layers.PlayerProjectile, (e) => this.onHit(e)).continuous = true; // ~27 px per step at 1650 px/s: sweep it so it can't skip a small enemy
     }
     onHit(e) {
         if (this.dead || !e.takeHit) return;

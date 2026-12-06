@@ -99,6 +99,21 @@ export class SpatialGrid {
         return Array.from(nearby);
     }
 
+    /** Every entity in a cell touched by the rectangle (plus the always-nearby containment boundaries), each once, in insertion order. */
+    queryRect(left, top, right, bottom) {
+        const found = new Set();
+        const startX = Math.floor(left / this.cellSize), endX = Math.floor(right / this.cellSize);
+        const startY = Math.floor(top / this.cellSize), endY = Math.floor(bottom / this.cellSize);
+        for (let x = startX; x <= endX; x++) {
+            for (let y = startY; y <= endY; y++) {
+                const cell = this.grid.get(this._getKey(x, y));
+                if (cell) for (const e of cell) found.add(e);
+            }
+        }
+        for (const e of this.alwaysNearby ?? []) found.add(e);
+        return Array.from(found);
+    }
+
     drawGridLines() {
         this.ctx.save();
         this.ctx.strokeStyle = 'lightgray';

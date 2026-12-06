@@ -90,6 +90,7 @@ export class BossSegment extends Enemy {
         this.main = this.tail ? this.addComponent(mkSprite('boss_tail.png', { fw: 256, fh: 256, frames: 4, fps: 8, order: 5 })) : this.addComponent(mkSprite('boss_seg.png', { fw: 256, fh: 256, frames: 4, fps: 0, order: 5 }));
         this.light = this.addComponent(new Light2D({ color: '#ffb02e', radius: 190, intensity: 0.55 }));
         addBody(this, 46, Layers.Enemy, () => {});
+        this.rigidbody.kinematic = false; // the RopeChain moves the links as dynamic bodies, and their friction damps what it leaves behind
         this.rigidbody.physicsMaterial = { friction: 0.25, bounciness: 0 }; // damps the velocity the chain constraint leaves on a link
         Game.enemies.add(this);
     }

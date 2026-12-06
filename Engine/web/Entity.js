@@ -181,7 +181,7 @@ export class Entity {
         // fields - editing Order looked like it should control exactly this and silently didn't.
         // Array.sort is stable, so components without a sortingOrder (or tied) keep their original
         // add order instead of jittering.
-        const drawOrder = [...this.components].sort((a, b) => (a.sortingOrder ?? 0) - (b.sortingOrder ?? 0));
+        const drawOrder = this.#componentDrawOrder();
         for (const component of drawOrder) {
             if (component.enabled) component.draw(ctx);
         }
@@ -191,6 +191,24 @@ export class Entity {
         if (Debug.showColliders && this.rigidbody && this.rigidbody.collider && this.rigidbody.collider.drawCollider) {
             this.rigidbody.collider.drawCollider(ctx);
         }
+    }
+
+    /** The components sorted for drawing, cached until a component is added/removed/replaced or one's sortingOrder changes (the check
+     * allocates nothing; the old code copied and sorted the component list for every entity on every frame). */
+    #componentDrawOrder() {
+        const comps = this.components;
+        const c = this._drawCache ??= { src: [], orders: [], sorted: [] };
+        let dirty = c.src.length !== comps.length;
+        for (let i = 0; i < comps.length; i++) {
+            const order = comps[i].sortingOrder ?? 0;
+            if (!dirty && c.src[i] === comps[i] && Object.is(c.orders[i], order)) continue;
+            dirty = true; c.src[i] = comps[i]; c.orders[i] = order;
+        }
+        if (dirty) {
+            c.src.length = c.orders.length = comps.length;
+            c.sorted = [...comps].sort((a, b) => (a.sortingOrder ?? 0) - (b.sortingOrder ?? 0));
+        }
+        return c.sorted;
     }
 
     /**
@@ -219,6 +237,8 @@ export class Entity {
                 angularVelocity: this.rigidbody.angularVelocity,
                 isStatic: this.rigidbody.isStatic,
                 useGravity: this.rigidbody.useGravity,
+                kinematic: this.rigidbody.kinematic,
+                continuous: this.rigidbody.continuous,
             };
             if (this.rigidbody.collider) {
                 state.colliderEnabled = this.rigidbody.collider.enabled;
@@ -244,6 +264,8 @@ export class Entity {
             this.rigidbody.angularVelocity = state.rigidbody.angularVelocity;
             this.rigidbody.isStatic = state.rigidbody.isStatic;
             this.rigidbody.useGravity = state.rigidbody.useGravity;
+            if (state.rigidbody.kinematic !== undefined) this.rigidbody.kinematic = state.rigidbody.kinematic;
+            if (state.rigidbody.continuous !== undefined) this.rigidbody.continuous = state.rigidbody.continuous;
             if (this.rigidbody.collider) {
                 this.rigidbody.collider.enabled = state.colliderEnabled;
             }
